@@ -11,7 +11,7 @@
         <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">
             Correct a staff member's <strong>Staff ID</strong> (they log in with it) or <strong>reset a forgotten password</strong>.
             After a reset the member must choose their own password the next time they log in.
-            Accounts of officials (Chairman, Treasurer, Secretary, etc.) can only be changed by the Super Admin.
+            Only <strong>active</strong> members are listed. Accounts of officials (Chairman, Treasurer, Secretary, etc.) can only be changed by the Super Admin.
         </div>
 
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
@@ -66,7 +66,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No staff members found.</td></tr>
+                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No active members found.</td></tr>
                     @endforelse
                 </tbody>
             </table>

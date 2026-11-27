@@ -87,18 +87,31 @@
         </section>
 
         {{-- ============ Stats ============ --}}
+        @php
+            // Public "headline" figures: rounded DOWN to two significant figures
+            // and shown with a "+", so they read as round numbers yet never
+            // claim more than the Society actually has (₦20,388,000 → ₦20,000,000+).
+            $headline = function (float $value): string {
+                if ($value < 10) {
+                    return number_format($value);
+                }
+                $step = 10 ** (floor(log10($value)) - 1);
+
+                return number_format(floor($value / $step) * $step).'+';
+            };
+        @endphp
         <section class="border-y border-slate-100 dark:border-gray-800 bg-white dark:bg-gray-900">
             <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 sm:grid-cols-3 gap-8 text-center">
                 <div>
-                    <p class="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">{{ number_format($activeMembers) }}</p>
+                    <p class="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">{{ $headline((float) $activeMembers) }}</p>
                     <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Active Members</p>
                 </div>
                 <div>
-                    <p class="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">₦{{ number_format($totalSavings, 0) }}</p>
+                    <p class="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">₦{{ $headline((float) $totalSavings) }}</p>
                     <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Total Savings Under Management</p>
                 </div>
                 <div>
-                    <p class="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">{{ number_format($departments) }}</p>
+                    <p class="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">{{ $headline((float) $departments) }}</p>
                     <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Departments Represented</p>
                 </div>
             </div>

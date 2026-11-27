@@ -120,6 +120,28 @@ class StaffAccountsTest extends TestCase
         $this->assertTrue(Hash::check('temporary-pass', $member->user->fresh()->password));
     }
 
+    public function test_only_active_members_are_listed_and_can_be_changed(): void
+    {
+        $active = $this->staffMember('FCET-5005');
+        $suspended = $this->staffMember('FCET-6006');
+        $suspended->update(['status' => 'suspended']);
+        $pending = $this->staffMember('FCET-7007');
+        $pending->update(['status' => 'pending']);
+
+        $treasurer = $this->userWithRole('treasurer');
+
+        Livewire::actingAs($treasurer)
+            ->test(StaffAccounts::class)
+            ->assertSee('FCET-5005')
+            ->assertDontSee('FCET-6006')
+            ->assertDontSee('FCET-7007');
+
+        Livewire::actingAs($treasurer)->test(StaffAccounts::class)
+            ->call('openPassword', $suspended->id)->assertForbidden();
+        Livewire::actingAs($treasurer)->test(StaffAccounts::class)
+            ->call('openStaffId', $pending->id)->assertForbidden();
+    }
+
     public function test_officials_and_own_account_are_off_limits_except_to_super_admin(): void
     {
         $secretary = $this->userWithRole('secretary');

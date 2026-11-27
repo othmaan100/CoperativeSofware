@@ -4,6 +4,14 @@
     </x-slot>
 
     <div class="py-8 max-w-4xl mx-auto sm:px-6 lg:px-8 space-y-4">
+        @can('manage_announcements')
+            <div class="flex justify-end">
+                <a href="{{ route('admin.announcements') }}" wire:navigate class="inline-flex items-center px-4 py-2 bg-emerald-700 text-white text-sm font-semibold rounded-md hover:bg-emerald-600">
+                    Post / Manage Announcements
+                </a>
+            </div>
+        @endcan
+
         @forelse ($announcements as $announcement)
             <div wire:key="ann-{{ $announcement->id }}" class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                 <h3 class="font-semibold">

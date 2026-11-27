@@ -173,6 +173,8 @@ class StaffAccounts extends Component
     {
         $member = Member::with('user.roles')->findOrFail($memberId);
 
+        abort_unless($member->status === 'active', 403, 'Only active members\' accounts can be changed here.');
+
         abort_unless($this->canManage($member), 403, 'This account belongs to an official or to you. Ask the Super Admin.');
 
         return $member;
@@ -189,6 +191,7 @@ class StaffAccounts extends Component
     {
         $query = Member::query()
             ->with('user.roles')
+            ->where('status', 'active')
             ->orderBy('full_name');
 
         if (($term = trim($this->search)) !== '') {

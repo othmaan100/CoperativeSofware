@@ -240,6 +240,30 @@ class DocumentsNotificationsAnnouncementsTest extends TestCase
         }
     }
 
+    public function test_secretary_sees_the_post_button_on_announcements_and_can_post(): void
+    {
+        Notification::fake();
+        $secretary = $this->makeUserWithRole('secretary');
+        $treasurer = $this->makeUserWithRole('treasurer');
+
+        Livewire::actingAs($secretary)
+            ->test(\App\Livewire\Announcements\AnnouncementsBoard::class)
+            ->assertSee('Post / Manage Announcements');
+        Livewire::actingAs($treasurer)
+            ->test(\App\Livewire\Announcements\AnnouncementsBoard::class)
+            ->assertDontSee('Post / Manage Announcements');
+
+        Livewire::actingAs($secretary)
+            ->test(AnnouncementsManager::class)
+            ->call('openCreate')
+            ->set('title', 'AGM on Friday')
+            ->set('body', 'All members are invited.')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('announcements', ['title' => 'AGM on Friday', 'posted_by' => $secretary->id]);
+    }
+
     public function test_posting_an_announcement_notifies_every_user(): void
     {
         Notification::fake();
