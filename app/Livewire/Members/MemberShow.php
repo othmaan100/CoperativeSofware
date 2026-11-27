@@ -47,6 +47,16 @@ class MemberShow extends Component
         return Auth::user()->hasRole('super_admin');
     }
 
+    /**
+     * Suspend, reinstate and dormancy changes: the Treasurer (manage_member_status)
+     * and Super Admin. Nobody may change the status of their own membership.
+     */
+    protected function authorizeStatusChange(): void
+    {
+        abort_unless(Auth::user()->can('manage_member_status'), 403);
+        abort_if($this->member->user_id === Auth::id(), 403, 'You cannot change the status of your own membership.');
+    }
+
     public function confirmAction(string $action): void
     {
         $this->pendingAction = $action;
@@ -61,7 +71,7 @@ class MemberShow extends Component
 
     public function suspend(): void
     {
-        abort_unless($this->isSuperAdmin(), 403);
+        $this->authorizeStatusChange();
         $this->validate(['action_reason' => ['required', 'string']]);
 
         $this->member->transitionTo('suspended', Auth::id(), $this->action_reason);
@@ -74,7 +84,7 @@ class MemberShow extends Component
 
     public function reactivateFromSuspended(): void
     {
-        abort_unless($this->isSuperAdmin(), 403);
+        $this->authorizeStatusChange();
 
         $this->member->transitionTo('active', Auth::id(), 'Reinstated from suspension.');
         $this->member->logEvent('status_changed', ['to' => 'active'], Auth::id());
@@ -85,7 +95,7 @@ class MemberShow extends Component
 
     public function confirmDormant(): void
     {
-        abort_unless($this->isSuperAdmin(), 403);
+        $this->authorizeStatusChange();
 
         $this->member->transitionTo('dormant', Auth::id(), 'Confirmed dormant after '.\App\Models\Setting::get('dormancy_months', 6).' months of no contribution.');
         $this->member->logEvent('status_changed', ['to' => 'dormant'], Auth::id());
@@ -96,7 +106,7 @@ class MemberShow extends Component
 
     public function reactivateFromDormant(): void
     {
-        abort_unless(Auth::user()->can('manage_member_status'), 403);
+        $this->authorizeStatusChange();
 
         $this->member->update(['dormant_flagged_at' => null]);
         $this->member->transitionTo('active', Auth::id(), 'Resumed contributions.');

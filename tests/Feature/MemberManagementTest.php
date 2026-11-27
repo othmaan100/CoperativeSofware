@@ -413,4 +413,52 @@ class MemberManagementTest extends TestCase
 
         $this->assertNotNull($member->fresh()->dormant_flagged_at);
     }
+
+    public function test_treasurer_can_suspend_and_reinstate_a_member_but_not_mark_deceased(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        $member = Member::factory()->create(['status' => 'active']);
+
+        Livewire::actingAs($treasurer)
+            ->test(MemberShow::class, ['member' => $member])
+            ->assertSee('Suspend')
+            ->assertDontSee('Mark Deceased')
+            ->call('confirmAction', 'suspend')
+            ->call('suspend')
+            ->assertHasErrors(['action_reason' => 'required'])
+            ->set('action_reason', 'Unpaid deductions')
+            ->call('suspend')
+            ->assertOk();
+
+        $this->assertSame('suspended', $member->fresh()->status);
+
+        Livewire::actingAs($treasurer)
+            ->test(MemberShow::class, ['member' => $member->fresh()])
+            ->call('reactivateFromSuspended')
+            ->assertOk();
+        $this->assertSame('active', $member->fresh()->status);
+
+        Livewire::actingAs($treasurer)
+            ->test(MemberShow::class, ['member' => $member->fresh()])
+            ->set('action_reason', 'x')
+            ->call('markDeceased')
+            ->assertForbidden();
+        $this->assertSame('active', $member->fresh()->status);
+    }
+
+    public function test_officials_cannot_change_their_own_membership_status(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        $own = Member::factory()->create(['user_id' => $treasurer->id, 'status' => 'active']);
+
+        Livewire::actingAs($treasurer)
+            ->test(MemberShow::class, ['member' => $own])
+            ->assertDontSee('Status Actions')
+            ->set('action_reason', 'x')
+            ->call('suspend')
+            ->assertForbidden();
+        $this->assertSame('active', $own->fresh()->status);
+    }
 }

@@ -168,7 +168,7 @@
         @endcan
 
         {{-- Status actions --}}
-        @can('manageStatus', $member)
+        @if (auth()->user()->can('manageStatus', $member) && $member->user_id !== auth()->id())
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                 <h3 class="font-semibold mb-4">Status Actions</h3>
                 <div class="flex flex-wrap gap-2">
@@ -183,7 +183,7 @@
                         <x-primary-button wire:click="reactivateFromDormant" wire:confirm="Reactivate this member?">Reactivate</x-primary-button>
                     @endif
 
-                    @if (in_array($member->status, ['active', 'suspended', 'dormant']))
+                    @if (in_array($member->status, ['active', 'suspended', 'dormant']) && auth()->user()->hasRole('super_admin'))
                         <x-danger-button wire:click="confirmAction('deceased')">Mark Deceased</x-danger-button>
                     @endif
                 </div>
@@ -204,7 +204,7 @@
                     </div>
                 @endif
             </div>
-        @endcan
+        @endif
 
         {{-- Exit / withdrawal clearance --}}
         @if ($member->exit_requested_at)
