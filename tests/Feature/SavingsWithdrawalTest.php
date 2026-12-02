@@ -320,6 +320,8 @@ class SavingsWithdrawalTest extends TestCase
         // Treasurer tries to approve the full 8000 — must be blocked by the minimum-balance rule.
         Livewire::actingAs($treasurer)
             ->test(WithdrawalsReview::class)
+            ->assertSee('Staff No.')
+            ->assertSee($member->staff_id)
             ->call('openReview', $withdrawal->id)
             ->set('approved_amount', '8000')
             ->call('approve');
@@ -342,7 +344,10 @@ class SavingsWithdrawalTest extends TestCase
 
         Livewire::actingAs($chairman)
             ->test(WithdrawalsAuthorization::class)
+            ->assertSee('Staff No.')
+            ->assertSee($member->staff_id)
             ->call('openAuthorize', $withdrawal->id)
+            ->assertSee("(Staff No. {$member->staff_id})")
             ->call('authorize_');
 
         $this->assertSame('chairman_authorized', $withdrawal->fresh()->status);

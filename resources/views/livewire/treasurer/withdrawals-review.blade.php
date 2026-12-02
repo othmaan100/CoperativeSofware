@@ -36,6 +36,7 @@
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
                         <th class="px-4 py-3">Member</th>
+                        <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3">Type</th>
                         <th class="px-4 py-3">Account</th>
                         <th class="px-4 py-3 text-right">Requested</th>
@@ -54,6 +55,7 @@
                                     <div class="text-xs text-gray-500">Paid to NOK: {{ $req->account_name }}</div>
                                 @endif
                             </td>
+                            <td class="px-4 py-3 font-mono whitespace-nowrap">{{ $req->member->staff_id }}</td>
                             <td class="px-4 py-3">
                                 @if ($req->isComplete())
                                     <span class="text-red-600 font-medium">Complete{{ $req->isForNextOfKin() ? ' — Next of Kin' : '' }}</span>
@@ -83,7 +85,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
+                        <tr><td colspan="9" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -97,7 +99,7 @@
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
                 <h3 class="font-semibold text-lg mb-1">Review Withdrawal</h3>
                 <p class="text-sm text-gray-500 mb-4">
-                    {{ $activeRequest->member->full_name }} — Available ₦{{ number_format($activeRequest->account->availableBalance($activeRequest->id), 2) }}
+                    {{ $activeRequest->member->full_name }} (Staff No. {{ $activeRequest->member->staff_id }}) — Available ₦{{ number_format($activeRequest->account->availableBalance($activeRequest->id), 2) }}
                     (of ₦{{ number_format((float) $activeRequest->account->balance, 2) }} balance)
                     @if ($activeRequest->requested_at)
                         <span class="block">Requested on {{ $activeRequest->requested_at->format('d M Y, g:i a') }}</span>

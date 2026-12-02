@@ -72,45 +72,109 @@
                 </p>
 
                 @can('price_commodity_cycle')
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full text-sm">
-                            <thead class="text-left text-xs uppercase text-gray-500">
-                                <tr>
-                                    <th class="py-2 pr-3">Item</th>
-                                    <th class="py-2 pr-3">Unit</th>
-                                    <th class="py-2 pr-3">Price per unit (₦)</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                                @forelse ($storeSkus as $key => $sku)
-                                    <tr wire:key="sku-{{ $key }}">
-                                        <td class="py-2 pr-3">{{ trim($sku->item->description.($sku->item->type_brand ? ' ('.$sku->item->type_brand.')' : '')) }}</td>
-                                        <td class="py-2 pr-3">{{ $sku->unit }}</td>
-                                        <td class="py-2 pr-3">
-                                            <input type="number" step="0.01" min="0" wire:model="storePrices.{{ $key }}" placeholder="Not offered"
-                                                   class="w-32 text-right text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
-                                            <x-input-error :messages="$errors->get('storePrices.'.$key)" class="mt-1" />
-                                        </td>
+                    {{-- Search, filter and keyboard navigation all run in the browser,
+                         so prices typed but not yet saved are never lost while filtering. --}}
+                    <div x-data="{
+                            q: '',
+                            show: 'all',
+                            tick: 0,
+                            rows() { return Array.from(this.$root.querySelectorAll('tr[data-label]')); },
+                            priced(row) { return row.querySelector('input').value.trim() !== ''; },
+                            visible(row) {
+                                this.tick;
+                                const terms = this.q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+                                if (terms.some(t => ! row.dataset.label.includes(t))) return false;
+                                if (this.show === 'priced') return this.priced(row);
+                                if (this.show === 'unpriced') return ! this.priced(row);
+                                return true;
+                            },
+                            count(kind) {
+                                this.tick; this.q; this.show;
+                                const rows = this.rows();
+                                if (kind === 'visible') return rows.filter(r => this.visible(r)).length;
+                                if (kind === 'priced') return rows.filter(r => this.priced(r)).length;
+                                return rows.length;
+                            },
+                            move(from, step) {
+                                const inputs = this.rows().filter(r => this.visible(r)).map(r => r.querySelector('input'));
+                                const next = inputs[inputs.indexOf(from) + step];
+                                if (next) { next.focus(); next.select(); }
+                            },
+                         }"
+                         x-on:input="tick++">
+                        <div class="flex flex-wrap items-center gap-3 mb-3">
+                            <div class="relative flex-1" style="min-width: 14rem;">
+                                <input type="search" x-model="q" x-on:keydown.escape="q = ''" placeholder="Search items, brands or units — e.g. rice, kings oil, carton"
+                                       class="block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
+                            </div>
+                            <div class="flex gap-1 text-xs">
+                                @foreach (['all' => 'All', 'priced' => 'Priced', 'unpriced' => 'Not priced'] as $filterKey => $filterLabel)
+                                    <button type="button" x-on:click="show = '{{ $filterKey }}'"
+                                            :class="show === '{{ $filterKey }}' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white dark:bg-gray-800 text-gray-600 border-gray-300'"
+                                            class="px-3 py-1.5 rounded-full border">{{ $filterLabel }}</button>
+                                @endforeach
+                            </div>
+                            <p class="text-xs text-gray-500">
+                                Showing <span x-text="count('visible')"></span> of <span x-text="count('all')"></span>
+                                · <span x-text="count('priced')"></span> priced
+                            </p>
+                        </div>
+
+                        <div class="overflow-x-auto overflow-y-auto border border-gray-100 dark:border-gray-700 rounded-md" style="max-height: 60vh;">
+                            <table class="min-w-full text-sm">
+                                <thead class="text-left text-xs uppercase text-gray-500 bg-gray-50 dark:bg-gray-700 sticky top-0" style="z-index: 1;">
+                                    <tr>
+                                        <th class="py-2 px-3">Item</th>
+                                        <th class="py-2 px-3">Unit</th>
+                                        <th class="py-2 px-3">Price per unit (₦)</th>
                                     </tr>
-                                @empty
-                                    <tr><td colspan="3" class="py-2 text-gray-500">No active catalogue items. Add items and their units in the Commodity Catalogue first.</td></tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="flex justify-end mt-4">
-                        <x-primary-button wire:click="saveCyclePrices" wire:loading.attr="disabled">Save Prices</x-primary-button>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                                    @forelse ($storeSkus as $key => $sku)
+                                        <tr wire:key="sku-{{ $key }}" data-label="{{ mb_strtolower($sku->label) }}" x-show="visible($el)">
+                                            <td class="py-2 px-3">{{ trim($sku->item->description.($sku->item->type_brand ? ' ('.$sku->item->type_brand.')' : '')) }}</td>
+                                            <td class="py-2 px-3">{{ $sku->unit }}</td>
+                                            <td class="py-2 px-3">
+                                                <input type="number" step="0.01" min="0" wire:model="storePrices.{{ $key }}" placeholder="Not offered"
+                                                       x-on:keydown.enter.prevent="move($el, 1)"
+                                                       x-on:keydown.arrow-down.prevent="move($el, 1)"
+                                                       x-on:keydown.arrow-up.prevent="move($el, -1)"
+                                                       class="w-32 text-right text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
+                                                <x-input-error :messages="$errors->get('storePrices.'.$key)" class="mt-1" />
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="3" class="py-2 px-3 text-gray-500">No active catalogue items. Add items and their units in the Commodity Catalogue first.</td></tr>
+                                    @endforelse
+                                    <tr x-show="count('all') > 0 && count('visible') === 0" style="display: none;">
+                                        <td colspan="3" class="py-4 px-3 text-center text-gray-500">No items match. <button type="button" x-on:click="q = ''; show = 'all'" class="text-emerald-600 hover:underline">Clear search</button></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
+                            <p class="text-xs text-gray-500">Tip: press <strong>Enter</strong> or <strong>↓ / ↑</strong> in a price box to move to the next or previous item.</p>
+                            <x-primary-button wire:click="saveCyclePrices" wire:loading.attr="disabled">Save Prices</x-primary-button>
+                        </div>
                     </div>
                 @else
-                    <table class="w-full text-sm">
-                        <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                            @forelse ($cycleItems as $item)
-                                <tr><td class="py-1">{{ $item->label() }}</td><td class="py-1 text-right">₦{{ number_format((float) $item->unit_price, 2) }}</td></tr>
-                            @empty
-                                <tr><td class="py-1 text-gray-500">The Store Officer has not priced any items yet — members cannot request until they do.</td></tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+                    <div x-data="{ q: '', match(label) { return this.q.toLowerCase().trim().split(/\s+/).filter(Boolean).every(t => label.includes(t)); } }">
+                        @if ($cycleItems->isNotEmpty())
+                            <input type="search" x-model="q" placeholder="Search priced items..." class="mb-3 block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
+                        @endif
+                        <div class="overflow-x-auto overflow-y-auto" style="max-height: 60vh;">
+                            <table class="w-full text-sm">
+                                <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                                    @forelse ($cycleItems as $item)
+                                        <tr x-show="match(@js(mb_strtolower($item->label())))"><td class="py-1">{{ $item->label() }}</td><td class="py-1 text-right">₦{{ number_format((float) $item->unit_price, 2) }}</td></tr>
+                                    @empty
+                                        <tr><td class="py-1 text-gray-500">The Store Officer has not priced any items yet — members cannot request until they do.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 @endcan
             </div>
         @endif

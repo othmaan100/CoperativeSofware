@@ -57,6 +57,14 @@ class ActivityLog extends Model
     ): self {
         $causer = $causerId ? User::find($causerId) : Auth::user();
 
+        // The description column holds 255 characters. Never let a long
+        // summary (e.g. many items) fail the action being logged: shorten it
+        // and keep the full text in the properties.
+        if (mb_strlen($description) > 255) {
+            $properties['full_description'] = $description;
+            $description = mb_substr($description, 0, 254).'…';
+        }
+
         return self::create([
             'causer_id' => $causer?->id,
             'causer_name' => $causer?->name,

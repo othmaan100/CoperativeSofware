@@ -250,7 +250,8 @@ class CycleShow extends Component
         });
 
         if ($changes) {
-            ActivityLog::record('commodity.prices_set', "Set prices for cycle \"{$this->cycle->name}\": ".implode('; ', $changes).'.', $this->cycle, ['changes' => $changes]);
+            // The full list of item prices goes in the properties; the description stays short.
+            ActivityLog::record('commodity.prices_set', 'Set '.count($changes)." item price(s) for cycle \"{$this->cycle->name}\".", $this->cycle, ['changes' => $changes]);
         }
 
         $this->cycle->unsetRelation('prices');

@@ -162,4 +162,17 @@ class ActivityLogTest extends TestCase
         $component->set('search', 'Jane Doe');
         $component->assertSee('Disbursed loan LN-0001')->assertDontSee('Approved application for John Smith');
     }
+
+    public function test_a_long_description_is_shortened_and_kept_in_full_in_the_properties(): void
+    {
+        $this->actingAs($this->makeUserWithRole('treasurer'));
+        $long = 'Set prices: '.str_repeat('Rice — Half bag: ₦42,000.00; ', 30);
+
+        $log = ActivityLog::record('commodity.prices_set', $long, null, ['changes' => ['x']]);
+
+        $this->assertSame(255, mb_strlen($log->description));
+        $this->assertStringEndsWith('…', $log->description);
+        $this->assertSame($long, $log->properties['full_description']);
+        $this->assertSame(['x'], $log->properties['changes']);
+    }
 }
