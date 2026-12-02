@@ -31,6 +31,27 @@ class CommodityItem extends Model
         return trim($this->description.($this->type_brand ? " ({$this->type_brand})" : '').' — '.$this->pack_unit);
     }
 
+    /**
+     * The units this item is priced, requested and stocked in: its unit
+     * options (e.g. "Full bag", "Half bag") or, if none, its pack unit.
+     */
+    public function units(): array
+    {
+        return $this->hasUnitOptions() ? array_values($this->unit_options) : [$this->pack_unit];
+    }
+
+    /** "BUA Sugar — Half bag": an item in one particular unit. */
+    public static function skuLabel(?self $item, ?string $unit): string
+    {
+        if (! $item) {
+            return (string) $unit;
+        }
+
+        $name = trim($item->description.($item->type_brand ? " ({$item->type_brand})" : ''));
+
+        return $unit ? "{$name} — {$unit}" : $item->label();
+    }
+
     public function hasUnitOptions(): bool
     {
         return ! empty($this->unit_options);

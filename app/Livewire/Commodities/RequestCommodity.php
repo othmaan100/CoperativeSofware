@@ -3,7 +3,7 @@
 namespace App\Livewire\Commodities;
 
 use App\Models\CommodityCycle;
-use App\Models\CommodityItem;
+use App\Models\CommodityCyclePrice;
 use App\Models\CommodityRequest;
 use App\Models\Member;
 use Illuminate\Support\Facades\Auth;
@@ -18,6 +18,10 @@ class RequestCommodity extends Component
 {
     public Member $member;
 
+    /**
+     * Each line: price_id (an item priced for this cycle, '' for "Other"),
+     * custom_item_text and unit_basis (only for "Other"), and quantity.
+     */
     public array $lines = [];
 
     public bool $salary_deduction_authorized = false;
@@ -32,16 +36,19 @@ class RequestCommodity extends Component
         $editable = $this->editableRequest();
 
         if ($editable) {
-            $this->lines = $editable->lines->map(fn ($line) => [
-                // A stable identifier (not the array position) for wire:key,
-                // so removing a line never causes Livewire/Alpine to confuse
-                // a shifted-up line's DOM/local state with a different line.
-                'key' => (string) $line->id,
-                'commodity_item_id' => $line->commodity_item_id ? (string) $line->commodity_item_id : '',
-                'custom_item_text' => $line->custom_item_text ?? '',
-                'quantity' => (string) $line->quantity,
-                'unit_basis' => $line->unit_basis,
-            ])->all();
+            $this->lines = $editable->lines->map(function ($line) {
+                $price = $this->openCycle->priceFor($line->commodity_item_id, $line->unit_basis);
+
+                return [
+                    // A stable identifier (not the array position) for wire:key,
+                    // so removing a line never confuses one line's state with another's.
+                    'key' => (string) $line->id,
+                    'price_id' => $price && $price->unit !== null ? (string) $price->id : '',
+                    'custom_item_text' => $price && $price->unit !== null ? '' : ($line->custom_item_text ?? $line->commodityItem?->description ?? ''),
+                    'quantity' => (string) (float) $line->quantity,
+                    'unit_basis' => $line->unit_basis,
+                ];
+            })->all();
             $this->salary_deduction_authorized = (bool) $editable->salary_deduction_authorized;
         }
 
@@ -65,16 +72,68 @@ class RequestCommodity extends Component
             ->first();
     }
 
+    /**
+     * What members can pick: every item the Store Officer has priced for the
+     * open cycle, in each priced unit (price id => price row).
+     */
     #[Computed]
-    public function catalogue()
+    public function pricedItems()
     {
-        return CommodityItem::query()->where('is_active', true)->orderBy('description')->orderBy('type_brand')->get();
+        if (! $this->openCycle) {
+            return collect();
+        }
+
+        return $this->openCycle->prices()
+            ->with('commodityItem')
+            ->whereNotNull('unit')
+            ->whereHas('commodityItem', fn ($q) => $q->where('is_active', true))
+            ->get()
+            ->sortBy(fn ($price) => $price->label())
+            ->keyBy('id');
+    }
+
+    protected function priceForLine(array $line): ?CommodityCyclePrice
+    {
+        return ($line['price_id'] ?? '') !== '' ? $this->pricedItems->get((int) $line['price_id']) : null;
+    }
+
+    /**
+     * The request as it stands on the form: each line's amount, then the
+     * subtotal, interest (markup), total payable and monthly deduction.
+     */
+    public function quote(): ?object
+    {
+        $cycle = $this->openCycle;
+        if (! $cycle) {
+            return null;
+        }
+
+        $amounts = [];
+        $unpriced = 0;
+        foreach ($this->lines as $i => $line) {
+            $price = $this->priceForLine($line);
+            $qty = is_numeric($line['quantity'] ?? null) ? max(0, (float) $line['quantity']) : 0;
+
+            if ($price) {
+                $amounts[$i] = round($qty * (float) $price->unit_price, 2);
+            } elseif (trim((string) ($line['custom_item_text'] ?? '')) !== '') {
+                $unpriced++;
+            }
+        }
+
+        $quote = $cycle->quote(array_sum($amounts));
+        $quote->lineAmounts = $amounts;
+        $quote->unpricedLines = $unpriced;
+        $quote->markupPct = $cycle->markupPctTotal();
+        $quote->tenure = $cycle->tenure_months;
+        $quote->moratorium = (int) $cycle->moratorium_months;
+
+        return $quote;
     }
 
     /**
      * The request the member can still edit right now — only ever the one
-     * tied to the currently open cycle, and only before the Secretary has
-     * priced it.
+     * tied to the currently open cycle, and only before requests close.
      */
     public function editableRequest(): ?CommodityRequest
     {
@@ -84,7 +143,7 @@ class RequestCommodity extends Component
             return null;
         }
 
-        return CommodityRequest::with('lines')
+        return CommodityRequest::with('lines.commodityItem')
             ->where('commodity_cycle_id', $cycle->id)
             ->where('member_id', $this->member->id)
             ->where('status', CommodityRequest::STATUS_SUBMITTED)
@@ -95,7 +154,7 @@ class RequestCommodity extends Component
      * The member's most recent commodity request of any kind, regardless of
      * what has happened to its cycle since — this is what keeps their
      * priced totals, item list, and (once released) loan link visible after
-     * the request window closes and pricing is finalized.
+     * the request window closes.
      */
     public function latestRequest(): ?CommodityRequest
     {
@@ -107,7 +166,7 @@ class RequestCommodity extends Component
 
     public function addLine(): void
     {
-        $this->lines[] = ['key' => (string) Str::uuid(), 'commodity_item_id' => '', 'custom_item_text' => '', 'quantity' => '', 'unit_basis' => ''];
+        $this->lines[] = ['key' => (string) Str::uuid(), 'price_id' => '', 'custom_item_text' => '', 'quantity' => '', 'unit_basis' => ''];
     }
 
     public function removeLine(int $index): void
@@ -127,22 +186,26 @@ class RequestCommodity extends Component
         ];
 
         foreach ($this->lines as $i => $line) {
-            $rules["lines.{$i}.quantity"] = ['required', 'numeric', 'min:0.01'];
+            $rules["lines.{$i}.quantity"] = ['required', 'numeric', 'min:0.01', 'max:100000'];
 
-            $unitBasisRules = ['required', 'string', 'max:100'];
-
-            $item = $line['commodity_item_id'] !== ''
-                ? $this->catalogue->firstWhere('id', (int) $line['commodity_item_id'])
-                : null;
-
-            if ($item?->hasUnitOptions()) {
-                $unitBasisRules[] = Rule::in($item->unit_options);
+            if (($line['price_id'] ?? '') !== '') {
+                $rules["lines.{$i}.price_id"] = [Rule::in($this->pricedItems->keys()->map(fn ($id) => (string) $id)->all())];
+            } else {
+                $rules["lines.{$i}.custom_item_text"] = ['required', 'string', 'max:255'];
+                $rules["lines.{$i}.unit_basis"] = ['required', 'string', 'max:100'];
             }
-
-            $rules["lines.{$i}.unit_basis"] = $unitBasisRules;
         }
 
         return $rules;
+    }
+
+    protected function messages(): array
+    {
+        return [
+            'lines.*.price_id.in' => 'That item is no longer offered in this cycle. Please choose again.',
+            'lines.*.custom_item_text.required' => 'Describe the item you need.',
+            'lines.*.unit_basis.required' => 'Say what unit (e.g. carton, bag, 4 litres).',
+        ];
     }
 
     public function submit(): void
@@ -151,7 +214,7 @@ class RequestCommodity extends Component
         abort_unless($cycle, 400, 'There is no open commodity cycle to request against right now.');
         abort_if($this->member->hasActiveCommodityLoan(), 400, 'You must fully repay your existing commodity loan before requesting again.');
 
-        $cleanLines = collect($this->lines)->filter(fn ($l) => trim((string) ($l['commodity_item_id'] ?? '')) !== '' || trim((string) ($l['custom_item_text'] ?? '')) !== '')->values()->all();
+        $cleanLines = collect($this->lines)->filter(fn ($l) => trim((string) ($l['price_id'] ?? '')) !== '' || trim((string) ($l['custom_item_text'] ?? '')) !== '')->values()->all();
 
         if (empty($cleanLines)) {
             $this->addError('lines', 'Add at least one item to your request.');
@@ -175,13 +238,24 @@ class RequestCommodity extends Component
             $request->lines()->delete();
 
             foreach ($this->lines as $line) {
-                $request->lines()->create([
-                    'commodity_item_id' => $line['commodity_item_id'] !== '' ? $line['commodity_item_id'] : null,
-                    'custom_item_text' => $line['commodity_item_id'] === '' ? ($line['custom_item_text'] ?: null) : null,
-                    'quantity' => $line['quantity'],
-                    'unit_basis' => $line['unit_basis'],
+                $price = $this->priceForLine($line);
+                $quantity = round((float) $line['quantity'], 2);
+
+                $request->lines()->create($price ? [
+                    'commodity_item_id' => $price->commodity_item_id,
+                    'quantity' => $quantity,
+                    'unit_basis' => $price->unit,
+                    'fixed_unit_price' => $price->unit_price,
+                    'line_total' => round($quantity * (float) $price->unit_price, 2),
+                ] : [
+                    // "Other" item: priced by the Store Officer after requests close.
+                    'custom_item_text' => trim($line['custom_item_text']),
+                    'quantity' => $quantity,
+                    'unit_basis' => trim($line['unit_basis']),
                 ]);
             }
+
+            $request->refreshTotals();
         });
 
         session()->flash('status', 'Your commodity request has been submitted.');
@@ -221,6 +295,7 @@ class RequestCommodity extends Component
             'editable' => $editable,
             'latest' => $latest,
             'offerFreshApply' => $offerFreshApply,
+            'quote' => ($editable || $offerFreshApply) ? $this->quote() : null,
         ]);
     }
 }

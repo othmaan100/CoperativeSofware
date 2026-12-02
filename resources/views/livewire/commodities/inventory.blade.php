@@ -1,0 +1,296 @@
+<div>
+    <x-slot name="header">
+        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200">Commodity Store Inventory</h2>
+    </x-slot>
+
+    <div class="py-8 max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+        @if (session('status'))
+            <div class="bg-green-100 border border-green-300 text-green-800 rounded-md px-4 py-3 text-sm">{{ session('status') }}</div>
+        @endif
+        @if (session('error'))
+            <div class="bg-red-100 border border-red-300 text-red-800 rounded-md px-4 py-3 text-sm">{{ session('error') }}</div>
+        @endif
+
+        @if (! $cycle)
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 text-sm text-gray-500">
+                No commodity cycle uses the store inventory yet. Inventory starts with the next cycle the Secretary opens.
+            </div>
+        @else
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 flex flex-wrap gap-6 items-end">
+                <div>
+                    <x-input-label for="cycleId" value="Cycle" />
+                    <select id="cycleId" wire:model.live="cycleId" class="mt-1 block border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm">
+                        @foreach ($cycles as $option)
+                            <option value="{{ $option->id }}">{{ $option->name }} — {{ ucwords(str_replace('_', ' ', $option->status)) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div><p class="text-sm text-gray-500">Good stock on hand</p><p class="font-semibold text-lg">{{ $totals->on_hand + 0 }} units</p></div>
+                <div><p class="text-sm text-gray-500">Value of goods received</p><p class="font-semibold text-lg">₦{{ number_format($totals->received_value, 2) }}</p></div>
+                <div><p class="text-sm text-gray-500">Damaged / spoilt</p><p class="font-semibold text-lg {{ $totals->damaged > 0 ? 'text-red-700' : '' }}">{{ $totals->damaged + 0 }} units</p></div>
+                <div><p class="text-sm text-gray-500">Items short for requests</p><p class="font-semibold text-lg {{ $totals->short_items > 0 ? 'text-amber-700' : '' }}">{{ $totals->short_items }}</p></div>
+                <a href="{{ route('commodities.cycles.show', $cycle) }}" wire:navigate class="ml-auto text-sm text-emerald-700 hover:underline">Open cycle &rarr;</a>
+            </div>
+
+            @if ($canManage)
+                <div class="flex flex-wrap gap-2">
+                    <x-primary-button wire:click="openForm('received')">Receive Goods</x-primary-button>
+                    <x-secondary-button wire:click="openForm('damaged')">Record Damage</x-secondary-button>
+                    <x-secondary-button wire:click="openForm('written_off')">Write Off / Return</x-secondary-button>
+                    <x-secondary-button wire:click="openForm('adjustment')">Stock Count Adjustment</x-secondary-button>
+                    <x-secondary-button wire:click="openCarryOver">Carry Leftovers to Next Cycle</x-secondary-button>
+                </div>
+            @else
+                <p class="text-xs text-gray-500">You are viewing the store records. Only the Store Officer can record stock.</p>
+            @endif
+
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
+                <div class="px-4 pt-4">
+                    <h3 class="font-semibold">Stock Status</h3>
+                    <p class="text-xs text-gray-500">Good stock on hand = carried in + received ± adjustments − damaged − released − written off − carried out.</p>
+                </div>
+                <table class="min-w-full text-sm mt-3">
+                    <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3">Item</th>
+                            <th class="px-3 py-3 text-right">Carried In</th>
+                            <th class="px-3 py-3 text-right">Received</th>
+                            <th class="px-3 py-3 text-right">Adjusted</th>
+                            <th class="px-3 py-3 text-right">Damaged</th>
+                            <th class="px-3 py-3 text-right">Released</th>
+                            <th class="px-3 py-3 text-right">Written Off</th>
+                            <th class="px-3 py-3 text-right">Carried Out</th>
+                            <th class="px-3 py-3 text-right">On Hand</th>
+                            <th class="px-3 py-3 text-right">Requested</th>
+                            <th class="px-4 py-3 text-right">Still to Release</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                        @forelse ($status as $row)
+                            <tr wire:key="status-{{ $row->key }}" class="{{ $row->shortfall > 0 ? 'bg-amber-50 dark:bg-amber-900/20' : '' }}">
+                                <td class="px-4 py-2">{{ $row->label }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->carried_in + 0 }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->received + 0 }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->adjusted > 0 ? '+' : '' }}{{ $row->adjusted + 0 }}</td>
+                                <td class="px-3 py-2 text-right {{ $row->damaged > 0 ? 'text-red-700' : '' }}">{{ $row->damaged + 0 }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->released + 0 }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->written_off + 0 }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->carried_out + 0 }}</td>
+                                <td class="px-3 py-2 text-right font-semibold">{{ $row->on_hand + 0 }}</td>
+                                <td class="px-3 py-2 text-right">{{ $row->requested + 0 }}</td>
+                                <td class="px-4 py-2 text-right">
+                                    {{ $row->to_release + 0 }}
+                                    @if ($row->shortfall > 0)
+                                        <span class="block text-xs text-amber-700">Short by {{ $row->shortfall + 0 }}</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="11" class="px-4 py-6 text-center text-gray-500">No stock or requests in this cycle yet.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
+                <div class="px-4 pt-4 flex flex-wrap items-end justify-between gap-3">
+                    <h3 class="font-semibold">Inventory Activity</h3>
+                    <div>
+                        <x-input-label for="typeFilter" value="Show" />
+                        <select id="typeFilter" wire:model.live="typeFilter" class="mt-1 block border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm">
+                            <option value="">All activity</option>
+                            @foreach (\App\Models\CommodityStockMovement::TYPES as $typeKey => $typeLabel)
+                                <option value="{{ $typeKey }}">{{ $typeLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <table class="min-w-full text-sm mt-3">
+                    <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3">Date</th>
+                            <th class="px-3 py-3">Activity</th>
+                            <th class="px-3 py-3">Item</th>
+                            <th class="px-3 py-3 text-right">Qty</th>
+                            <th class="px-3 py-3">Details</th>
+                            <th class="px-4 py-3">Recorded By</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                        @forelse ($movements as $movement)
+                            <tr wire:key="move-{{ $movement->id }}">
+                                <td class="px-4 py-2 whitespace-nowrap">{{ $movement->occurred_on->format('d M Y') }}</td>
+                                <td class="px-3 py-2">{{ $movement->typeLabel() }}</td>
+                                <td class="px-3 py-2">{{ $movement->itemLabel() }}</td>
+                                <td class="px-3 py-2 text-right font-semibold {{ (float) $movement->quantity < 0 ? 'text-red-700' : 'text-green-700' }}">{{ (float) $movement->quantity > 0 ? '+' : '' }}{{ (float) $movement->quantity }}</td>
+                                <td class="px-3 py-2 text-xs text-gray-600 dark:text-gray-400">
+                                    @if ($movement->unit_cost !== null)
+                                        <span class="block">₦{{ number_format((float) $movement->unit_cost, 2) }} per unit · ₦{{ number_format((float) $movement->unit_cost * abs((float) $movement->quantity), 2) }}</span>
+                                    @endif
+                                    @if ($movement->reference)
+                                        <span class="block">Ref: {{ $movement->reference }}</span>
+                                    @endif
+                                    @if ($movement->request?->member)
+                                        <span class="block">Member: {{ $movement->request->member->full_name }}</span>
+                                    @endif
+                                    @if ($movement->relatedCycle)
+                                        <span class="block">{{ $movement->type === 'carried_out' ? 'To' : 'From' }}: {{ $movement->relatedCycle->name }}</span>
+                                    @endif
+                                    @if ($movement->note)
+                                        <span class="block">{{ $movement->note }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-2 text-xs whitespace-nowrap">{{ $movement->recordedBy?->name }}<span class="block text-gray-500">{{ $movement->created_at->format('d M Y, g:i a') }}</span></td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No inventory activity recorded yet.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+                <div class="p-4">{{ $movements->links() }}</div>
+            </div>
+        @endif
+    </div>
+
+    @if ($cycle && in_array($mode, ['received', 'damaged', 'written_off', 'adjustment']))
+        @php
+            $titles = ['received' => 'Receive Goods into Store', 'damaged' => 'Record Damaged / Spoilt Goods', 'written_off' => 'Write Off / Return Goods', 'adjustment' => 'Stock Count Adjustment'];
+            $hints = [
+                'received' => 'Record goods delivered to the store for this cycle.',
+                'damaged' => 'Good stock found damaged, spoilt or expired. It is taken out of good stock and kept on record.',
+                'written_off' => 'Leftover goods returned to the supplier, sold off or otherwise leaving the store.',
+                'adjustment' => 'Correct the stock after a physical count — add or remove units, and say why.',
+            ];
+        @endphp
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full p-6">
+                <h3 class="font-semibold text-lg mb-1">{{ $titles[$mode] }}</h3>
+                <p class="text-xs text-gray-500 mb-4">{{ $hints[$mode] }} Cycle: {{ $cycle->name }}.</p>
+
+                <div class="space-y-4">
+                    <div>
+                        <x-input-label for="sku" value="Item" />
+                        <select id="sku" wire:model="sku" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm">
+                            <option value="">Choose item...</option>
+                            @foreach ($skus as $key => $option)
+                                <option value="{{ $key }}">{{ $option->label }}</option>
+                            @endforeach
+                        </select>
+                        <x-input-error :messages="$errors->get('sku')" class="mt-1" />
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        @if ($mode === 'adjustment')
+                            <div>
+                                <x-input-label for="direction" value="Adjustment" />
+                                <select id="direction" wire:model="direction" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm">
+                                    <option value="add">Add units (more found)</option>
+                                    <option value="remove">Remove units (fewer found)</option>
+                                </select>
+                            </div>
+                        @endif
+                        <div>
+                            <x-input-label for="quantity" value="Quantity" />
+                            <x-text-input id="quantity" wire:model="quantity" type="number" step="0.01" min="0" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('quantity')" class="mt-1" />
+                        </div>
+                        @if ($mode === 'received')
+                            <div>
+                                <x-input-label for="unit_cost" value="Cost per unit (₦, optional)" />
+                                <x-text-input id="unit_cost" wire:model="unit_cost" type="number" step="0.01" min="0" class="mt-1 block w-full" />
+                                <x-input-error :messages="$errors->get('unit_cost')" class="mt-1" />
+                            </div>
+                        @endif
+                        <div>
+                            <x-input-label for="occurred_on" value="Date" />
+                            <x-text-input id="occurred_on" wire:model="occurred_on" type="date" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('occurred_on')" class="mt-1" />
+                        </div>
+                    </div>
+
+                    @if ($mode === 'received')
+                        <div>
+                            <x-input-label for="reference" value="Supplier / delivery note / invoice no. (optional)" />
+                            <x-text-input id="reference" wire:model="reference" type="text" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('reference')" class="mt-1" />
+                        </div>
+                    @endif
+
+                    <div>
+                        <x-input-label for="note" :value="$mode === 'received' ? 'Note (optional)' : 'What happened?'" />
+                        <textarea id="note" wire:model="note" rows="2" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm"></textarea>
+                        <x-input-error :messages="$errors->get('note')" class="mt-1" />
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <x-secondary-button wire:click="closeForm">Cancel</x-secondary-button>
+                    <x-primary-button wire:click="record" wire:loading.attr="disabled">Save</x-primary-button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    @if ($cycle && $mode === 'carry')
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto">
+                <h3 class="font-semibold text-lg mb-1">Carry Leftovers to Next Cycle</h3>
+                <p class="text-xs text-gray-500 mb-4">
+                    Move good stock left in "{{ $cycle->name }}" into a later cycle, so it can be priced and released there.
+                    Only carry what is truly left over — members in this cycle still waiting for goods can no longer be served from it.
+                </p>
+
+                <div class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <x-input-label for="carryTargetId" value="Carry into" />
+                            <select id="carryTargetId" wire:model="carryTargetId" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm">
+                                @foreach ($carryTargets as $target)
+                                    <option value="{{ $target->id }}">{{ $target->name }}</option>
+                                @endforeach
+                            </select>
+                            <x-input-error :messages="$errors->get('carryTargetId')" class="mt-1" />
+                        </div>
+                        <div>
+                            <x-input-label for="carry_date" value="Date" />
+                            <x-text-input id="carry_date" wire:model="occurred_on" type="date" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('occurred_on')" class="mt-1" />
+                        </div>
+                    </div>
+
+                    <x-input-error :messages="$errors->get('carryQuantities')" class="mt-1" />
+                    <table class="min-w-full text-sm">
+                        <thead class="text-left text-xs uppercase text-gray-500">
+                            <tr><th class="py-2 pr-3">Item</th><th class="py-2 pr-3 text-right">On Hand</th><th class="py-2 pr-3 text-right">Still to Release</th><th class="py-2">Carry Over</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                            @forelse ($status->filter(fn ($row) => $row->on_hand > 0) as $row)
+                                <tr wire:key="carry-{{ $row->key }}">
+                                    <td class="py-2 pr-3">{{ $row->label }}</td>
+                                    <td class="py-2 pr-3 text-right">{{ $row->on_hand + 0 }}</td>
+                                    <td class="py-2 pr-3 text-right {{ $row->to_release > 0 ? 'text-amber-700' : '' }}">{{ $row->to_release + 0 }}</td>
+                                    <td class="py-2">
+                                        <input type="number" step="0.01" min="0" wire:model="carryQuantities.{{ $row->key }}" class="w-28 text-right text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
+                                        <x-input-error :messages="$errors->get('carryQuantities.'.$row->key)" class="mt-1" />
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="4" class="py-2 text-gray-500">No good stock left in this cycle.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+
+                    <div>
+                        <x-input-label for="carry_note" value="Note (optional)" />
+                        <x-text-input id="carry_note" wire:model="note" type="text" class="mt-1 block w-full" />
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <x-secondary-button wire:click="closeForm">Cancel</x-secondary-button>
+                    <x-primary-button wire:click="carryOver" wire:loading.attr="disabled" wire:confirm="Carry these quantities into the selected cycle?">Carry Over</x-primary-button>
+                </div>
+            </div>
+        </div>
+    @endif
+</div>

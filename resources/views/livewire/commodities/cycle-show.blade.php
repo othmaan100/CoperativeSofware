@@ -20,6 +20,12 @@
             @endif
             <div><p class="text-sm text-gray-500">Markup</p><p class="font-semibold">{{ $cycle->markupPctTotal() }}% ({{ $cycle->markup_admin_pct }}% admin + {{ $cycle->markup_profit_pct }}% profit)</p></div>
 
+            @if ($cycle->uses_inventory)
+                @canany(['manage_commodity_inventory', 'view_commodity_inventory'])
+                    <a href="{{ route('commodities.inventory', ['cycle' => $cycle->id]) }}" wire:navigate class="text-sm text-emerald-700 hover:underline">Store inventory &rarr;</a>
+                @endcanany
+            @endif
+
             @can('manage_commodity_cycles')
                 @if ($cycle->status === 'open')
                     <x-danger-button wire:click="closeRequestsNow" wire:confirm="Close the request window now? Members will no longer be able to submit or edit requests." class="ml-auto">
@@ -28,6 +34,86 @@
                 @endif
             @endcan
         </div>
+
+        @if ($cycle->uses_inventory && in_array($cycle->status, ['open', 'requests_closed']))
+            @can('manage_commodity_cycles')
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
+                    <h3 class="font-semibold mb-1">Repayment Terms</h3>
+                    <p class="text-xs text-gray-500 mb-3">Members see their monthly deduction worked out from these when they apply.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                        <div>
+                            <x-input-label for="terms_tenure" value="Repayment period (months)" />
+                            <x-text-input id="terms_tenure" wire:model="tenure_months" type="number" min="1" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('tenure_months')" class="mt-1" />
+                        </div>
+                        <div>
+                            <x-input-label for="terms_moratorium" value="Months before deductions start" />
+                            <x-text-input id="terms_moratorium" wire:model="moratorium_months" type="number" min="0" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('moratorium_months')" class="mt-1" />
+                        </div>
+                        <x-secondary-button wire:click="saveTerms">Save Terms</x-secondary-button>
+                    </div>
+                </div>
+            @endcan
+        @endif
+
+        @if ($cycle->isPricingOpen())
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <h3 class="font-semibold">Item Prices for this Cycle</h3>
+                    @can('price_commodity_cycle')
+                        <x-secondary-button wire:click="copyPreviousPrices">Copy last cycle's prices</x-secondary-button>
+                    @endcan
+                </div>
+                <p class="text-xs text-gray-500 mb-3">
+                    The Store Officer fixes the price of each item per unit. Members can only pick priced items, and see their
+                    total, interest and monthly deduction as they apply. Leave a price blank to not offer that item this cycle.
+                    Changing a price updates requests already submitted.
+                </p>
+
+                @can('price_commodity_cycle')
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm">
+                            <thead class="text-left text-xs uppercase text-gray-500">
+                                <tr>
+                                    <th class="py-2 pr-3">Item</th>
+                                    <th class="py-2 pr-3">Unit</th>
+                                    <th class="py-2 pr-3">Price per unit (₦)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                                @forelse ($storeSkus as $key => $sku)
+                                    <tr wire:key="sku-{{ $key }}">
+                                        <td class="py-2 pr-3">{{ trim($sku->item->description.($sku->item->type_brand ? ' ('.$sku->item->type_brand.')' : '')) }}</td>
+                                        <td class="py-2 pr-3">{{ $sku->unit }}</td>
+                                        <td class="py-2 pr-3">
+                                            <input type="number" step="0.01" min="0" wire:model="storePrices.{{ $key }}" placeholder="Not offered"
+                                                   class="w-32 text-right text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
+                                            <x-input-error :messages="$errors->get('storePrices.'.$key)" class="mt-1" />
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="3" class="py-2 text-gray-500">No active catalogue items. Add items and their units in the Commodity Catalogue first.</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex justify-end mt-4">
+                        <x-primary-button wire:click="saveCyclePrices" wire:loading.attr="disabled">Save Prices</x-primary-button>
+                    </div>
+                @else
+                    <table class="w-full text-sm">
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                            @forelse ($cycleItems as $item)
+                                <tr><td class="py-1">{{ $item->label() }}</td><td class="py-1 text-right">₦{{ number_format((float) $item->unit_price, 2) }}</td></tr>
+                            @empty
+                                <tr><td class="py-1 text-gray-500">The Store Officer has not priced any items yet — members cannot request until they do.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                @endcan
+            </div>
+        @endif
 
         @can('set_loan_interest_rates')
             @if (in_array($cycle->status, ['open', 'requests_closed']))
@@ -49,9 +135,16 @@
         @endcan
 
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
-            <h3 class="font-semibold mb-3">Aggregated Demand {{ $cycle->status === 'requests_closed' ? '— Enter Unit Prices' : '(Market Sourcing Sheet)' }}</h3>
+            <h3 class="font-semibold mb-3">Aggregated Demand {{ $cycle->status === 'requests_closed' ? '— Confirm Prices' : '(Market Sourcing Sheet)' }}</h3>
 
-            @if ($cycle->status === 'requests_closed')
+            @if ($cycle->status === 'requests_closed' && $cycle->uses_inventory)
+                <p class="text-xs text-gray-500 mb-3">
+                    Items priced while the cycle was open keep their price. Price any <strong>Other</strong> items members asked for
+                    (they are added to the catalogue), or mark them unavailable, then send the cycle to the Auditor.
+                </p>
+            @endif
+
+            @if ($cycle->status === 'requests_closed' && ! $cycle->uses_inventory)
                 @can('price_commodity_cycle')
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                         <div>
@@ -73,7 +166,6 @@
                     <tr>
                         <th class="text-left py-1">Item</th>
                         <th class="text-right py-1">Total Qty</th>
-                        <th class="text-left py-1 pl-4">Unit</th>
                         <th class="text-right py-1">Requests</th>
                         @if ($cycle->status === 'requests_closed')
                             <th class="text-right py-1">Unit Price (₦)</th>
@@ -83,26 +175,29 @@
                 </thead>
                 <tbody>
                     @forelse ($demand as $row)
-                        @php $key = $row->commodity_item_id ? "item-{$row->commodity_item_id}" : 'custom-'.strtolower($row->custom_item_text); @endphp
+                        @php $key = $row->key; @endphp
                         <tr class="border-b last:border-0" wire:key="demand-{{ $key }}">
                             <td class="py-1">{{ $row->label }}</td>
                             <td class="py-1 text-right">{{ rtrim(rtrim(number_format($row->total_quantity, 2), '0'), '.') }}</td>
-                            <td class="py-1 pl-4">{{ $row->unit_basis }}</td>
                             <td class="py-1 text-right">{{ $row->request_count }}</td>
                             @if ($cycle->status === 'requests_closed')
                                 @can('price_commodity_cycle')
                                     <td class="py-1 text-right">
-                                        <input type="number" step="0.01" wire:model="prices.{{ $key }}" class="w-28 text-right text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
-                                        <x-input-error :messages="$errors->get('prices.'.$key)" class="mt-1" />
+                                        @if ($row->price)
+                                            ₦{{ number_format((float) $row->price->unit_price, 2) }}
+                                        @else
+                                            <input type="number" step="0.01" wire:model="prices.{{ $key }}" class="w-28 text-right text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
+                                            <x-input-error :messages="$errors->get('prices.'.$key)" class="mt-1" />
+                                        @endif
                                     </td>
                                     <td class="py-1 text-right">
-                                        <button wire:click="removeDemandItem({{ $row->commodity_item_id ?? 'null' }}, {{ $row->commodity_item_id ? 'null' : "'".addslashes($row->custom_item_text)."'" }})" wire:confirm="Remove this item from the cycle for every member who requested it?" class="text-red-600 hover:underline text-xs">Unavailable</button>
+                                        <button wire:click="removeDemandItem('{{ $key }}')" wire:confirm="Remove this item from the cycle for every member who requested it?" class="text-red-600 hover:underline text-xs">Unavailable</button>
                                     </td>
                                 @endcan
                             @endif
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="py-2 text-gray-500">No items requested in this cycle.</td></tr>
+                        <tr><td colspan="5" class="py-2 text-gray-500">No items requested in this cycle.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -111,7 +206,7 @@
                 @can('price_commodity_cycle')
                     <div class="flex justify-end mt-4">
                         <x-primary-button wire:click="finalizePricing" wire:confirm="Finalize pricing? This locks prices and computes every member's total repayable." wire:loading.attr="disabled">
-                            Finalize Pricing
+                            {{ $cycle->uses_inventory ? 'Finalize Prices & Send to Auditor' : 'Finalize Pricing' }}
                         </x-primary-button>
                     </div>
                 @endcan
@@ -123,8 +218,8 @@
                 <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                     <h3 class="font-semibold">Auditor: Verify Prices</h3>
                     <p class="text-xs text-gray-500 mb-3">
-                        Check each unit price the Secretary set. If a price is wrong, correct it here — every member's
-                        totals are recalculated, and the Secretary's original price is kept on record.
+                        Check each unit price that was set. If a price is wrong, correct it here — every member's
+                        totals are recalculated, and the original price is kept on record.
                     </p>
                     <div class="overflow-x-auto">
                         <table class="min-w-full text-sm">
@@ -132,7 +227,7 @@
                                 <tr>
                                     <th class="py-2 pr-3">Item</th>
                                     <th class="py-2 pr-3 text-right">Qty Requested</th>
-                                    <th class="py-2 pr-3 text-right">Secretary's Price</th>
+                                    <th class="py-2 pr-3 text-right">Price Set</th>
                                     <th class="py-2 pl-6 pr-3">Verified Price (₦)</th>
                                     <th class="py-2 text-right">Value</th>
                                 </tr>
@@ -167,7 +262,7 @@
             @endcan
         @endif
 
-        @if ($cycle->status === 'auditor_verified')
+        @if ($cycle->status === 'auditor_verified' && ! $cycle->uses_inventory)
             @can('approve_commodity_cycle')
                 <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                     <h3 class="font-semibold">Store Officer: Verify Stock in Store</h3>
@@ -230,10 +325,16 @@
                                 <th class="py-2 pr-3">Item</th>
                                 <th class="py-2 pr-3 text-right">Unit Price</th>
                                 <th class="py-2 pr-3 text-right">Requested</th>
-                                <th class="py-2 pr-3 text-right">Good in Store</th>
-                                <th class="py-2 pr-3 text-right">Damaged</th>
-                                <th class="py-2 pr-3 text-right">Released</th>
-                                <th class="py-2 text-right">Good Left</th>
+                                @if ($cycle->uses_inventory)
+                                    <th class="py-2 pr-3 text-right">Released</th>
+                                    <th class="py-2 pr-3 text-right">Still to Release</th>
+                                    <th class="py-2 text-right">Good Stock in Store</th>
+                                @else
+                                    <th class="py-2 pr-3 text-right">Good in Store</th>
+                                    <th class="py-2 pr-3 text-right">Damaged</th>
+                                    <th class="py-2 pr-3 text-right">Released</th>
+                                    <th class="py-2 text-right">Good Left</th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
@@ -247,10 +348,20 @@
                                         @endif
                                     </td>
                                     <td class="py-2 pr-3 text-right">{{ $item->quantityRequested() + 0 }}</td>
-                                    <td class="py-2 pr-3 text-right">{{ $item->quantity_in_store !== null ? (float) $item->quantity_in_store : '—' }}</td>
-                                    <td class="py-2 pr-3 text-right">{{ $item->quantity_damaged !== null ? (float) $item->quantity_damaged : '—' }}</td>
-                                    <td class="py-2 pr-3 text-right">{{ $item->quantityReleased() + 0 }}</td>
-                                    <td class="py-2 text-right">{{ $item->quantityAvailable() !== null ? $item->quantityAvailable() + 0 : '—' }}</td>
+                                    @if ($cycle->uses_inventory)
+                                        @php
+                                            $pendingQty = (float) $item->lines()->whereHas('request', fn ($q) => $q->where('status', 'priced'))->sum('quantity');
+                                            $onHand = $item->stockOnHand();
+                                        @endphp
+                                        <td class="py-2 pr-3 text-right">{{ $item->quantityReleased() + 0 }}</td>
+                                        <td class="py-2 pr-3 text-right">{{ $pendingQty + 0 }}</td>
+                                        <td class="py-2 text-right {{ $onHand < $pendingQty ? 'text-amber-700 font-semibold' : '' }}">{{ $onHand + 0 }}</td>
+                                    @else
+                                        <td class="py-2 pr-3 text-right">{{ $item->quantity_in_store !== null ? (float) $item->quantity_in_store : '—' }}</td>
+                                        <td class="py-2 pr-3 text-right">{{ $item->quantity_damaged !== null ? (float) $item->quantity_damaged : '—' }}</td>
+                                        <td class="py-2 pr-3 text-right">{{ $item->quantityReleased() + 0 }}</td>
+                                        <td class="py-2 text-right">{{ $item->quantityAvailable() !== null ? $item->quantityAvailable() + 0 : '—' }}</td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>
@@ -259,7 +370,7 @@
             </div>
         @endif
 
-        @php $canAuthorize = $cycle->status === 'store_approved' && auth()->user()->can('authorize_commodity_cycle'); @endphp
+        @php $canAuthorize = $cycle->status === ($cycle->uses_inventory ? 'auditor_verified' : 'store_approved') && auth()->user()->can('authorize_commodity_cycle'); @endphp
         @if ($canAuthorize || $cycle->auditor_verified_at || $cycle->store_approved_at || $cycle->chairman_authorized_at)
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 flex flex-wrap gap-4 items-center">
                 @if ($canAuthorize)

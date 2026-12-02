@@ -10,6 +10,7 @@ class CommodityCyclePrice extends Model
     protected $fillable = [
         'commodity_cycle_id',
         'commodity_item_id',
+        'unit',
         'custom_item_text',
         'unit_price',
         'original_unit_price',
@@ -52,6 +53,10 @@ class CommodityCyclePrice extends Model
 
     public function label(): string
     {
+        if ($this->unit && $this->commodityItem) {
+            return CommodityItem::skuLabel($this->commodityItem, $this->unit);
+        }
+
         return $this->commodityItem?->label() ?? $this->custom_item_text.' (custom)';
     }
 
@@ -65,7 +70,14 @@ class CommodityCyclePrice extends Model
     {
         return CommodityRequestLine::query()
             ->where('commodity_item_id', $this->commodity_item_id)
+            ->when($this->unit !== null, fn ($q) => $q->where('unit_basis', $this->unit))
             ->whereHas('request', fn ($q) => $q->where('commodity_cycle_id', $this->commodity_cycle_id));
+    }
+
+    /** Good stock in the store for this priced item and unit (inventory cycles). */
+    public function stockOnHand(): float
+    {
+        return CommodityStockMovement::balance($this->commodity_cycle_id, (int) $this->commodity_item_id, (string) $this->unit);
     }
 
     public function quantityRequested(): float

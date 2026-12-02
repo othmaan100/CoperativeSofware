@@ -96,6 +96,19 @@ class CommodityRequest extends Model
      * This is the per-member trigger — the cycle-wide approval chain only
      * unlocks it, it does not itself start anyone's repayment clock.
      */
+    /** Recompute subtotal, markup, total and installment from the priced lines. */
+    public function refreshTotals(): void
+    {
+        $quote = $this->cycle->quote((float) $this->lines()->sum('line_total'));
+
+        $this->update([
+            'commodity_subtotal' => $quote->subtotal,
+            'markup_amount' => $quote->markup,
+            'total_repayable' => $quote->total,
+            'monthly_installment' => $quote->installment ?? $quote->total,
+        ]);
+    }
+
     public function releaseGoods(int $releasedBy, array $releasedQuantities, array $shortfallReasons = []): ?Loan
     {
         return DB::transaction(function () use ($releasedBy, $releasedQuantities, $shortfallReasons) {
@@ -107,6 +120,12 @@ class CommodityRequest extends Model
 
                 if ($quantity < 0 || $quantity > $requested) {
                     throw new \InvalidArgumentException("Released quantity for {$line->label()} must be between 0 and {$requested}.");
+                }
+
+                if ($cycle->uses_inventory) {
+                    $this->releaseLineFromInventory($line, $quantity, $requested, $releasedBy, $shortfallReasons);
+
+                    continue;
                 }
 
                 $stock = CommodityCyclePrice::query()
@@ -146,70 +165,142 @@ class CommodityRequest extends Model
                 ]);
             }
 
-            $subtotal = round((float) $this->lines()->sum('released_line_total'), 2);
+            return $this->createLoanFromReleasedLines($releasedBy);
+        });
+    }
 
-            if ($subtotal <= 0) {
-                $this->update([
-                    'commodity_subtotal' => 0,
-                    'markup_amount' => 0,
-                    'total_repayable' => 0,
-                    'monthly_installment' => 0,
-                    'status' => self::STATUS_NOT_SUPPLIED,
-                    'released_by' => $releasedBy,
-                    'released_at' => now(),
+    /**
+     * Inventory cycles: release one line against the store ledger — capped at
+     * good stock on hand, recorded as a "released" movement, and units found
+     * damaged at release recorded as a "damaged" movement.
+     */
+    protected function releaseLineFromInventory(CommodityRequestLine $line, float $quantity, float $requested, int $releasedBy, array $shortfallReasons): void
+    {
+        $cycle = $this->cycle;
+        $available = $line->commodity_item_id
+            ? (float) CommodityStockMovement::query()
+                ->where('commodity_cycle_id', $cycle->id)
+                ->where('commodity_item_id', $line->commodity_item_id)
+                ->where('unit', $line->unit_basis)
+                ->lockForUpdate()
+                ->get()
+                ->sum('quantity')
+            : 0.0;
+        $available = max(0, round($available, 2));
+
+        if ($quantity > $available) {
+            throw new \InvalidArgumentException("Only {$available} of {$line->label()} left in good condition.");
+        }
+
+        $reason = null;
+        if ($quantity < $requested) {
+            $reason = ($shortfallReasons[$line->id] ?? null) === CommodityRequestLine::SHORTFALL_DAMAGED
+                ? CommodityRequestLine::SHORTFALL_DAMAGED
+                : CommodityRequestLine::SHORTFALL_NOT_IN_STOCK;
+        }
+
+        $base = [
+            'commodity_cycle_id' => $cycle->id,
+            'commodity_item_id' => $line->commodity_item_id,
+            'unit' => $line->unit_basis,
+            'commodity_request_id' => $this->id,
+            'occurred_on' => now()->toDateString(),
+            'recorded_by' => $releasedBy,
+        ];
+
+        if ($reason === CommodityRequestLine::SHORTFALL_DAMAGED) {
+            $damagedUnits = round(min($requested - $quantity, $available - $quantity), 2);
+            if ($damagedUnits > 0) {
+                CommodityStockMovement::create($base + [
+                    'type' => CommodityStockMovement::TYPE_DAMAGED,
+                    'quantity' => -$damagedUnits,
+                    'note' => "Found damaged while releasing to {$this->member->full_name}.",
                 ]);
-
-                return null;
             }
+        }
 
-            $markup = round($subtotal * $cycle->markupPctTotal() / 100, 2);
-            $total = round($subtotal + $markup, 2);
-
-            $this->update([
-                'commodity_subtotal' => $subtotal,
-                'markup_amount' => $markup,
-                'total_repayable' => $total,
-                'monthly_installment' => round($total / max(1, (int) $cycle->tenure_months), 2),
+        if ($quantity > 0) {
+            CommodityStockMovement::create($base + [
+                'type' => CommodityStockMovement::TYPE_RELEASED,
+                'quantity' => -$quantity,
+                'note' => "Released to {$this->member->full_name}.",
             ]);
+        }
 
-            $product = LoanProduct::query()->where('code', LoanProduct::COMMODITY)->firstOrFail();
+        $line->update([
+            'quantity_released' => $quantity,
+            'released_line_total' => round($quantity * (float) $line->fixed_unit_price, 2),
+            'shortfall_reason' => $reason,
+        ]);
+    }
 
-            $adminAmount = round((float) $this->commodity_subtotal * (float) $cycle->markup_admin_pct / 100, 2);
-            $profitAmount = round((float) $this->markup_amount - $adminAmount, 2);
+    protected function createLoanFromReleasedLines(int $releasedBy): ?Loan
+    {
+        $cycle = $this->cycle;
 
-            $loan = Loan::create([
-                'member_id' => $this->member_id,
-                'loan_product_id' => $product->id,
-                'loan_no' => Loan::generateLoanNo(),
-                'principal_amount' => $this->commodity_subtotal,
-                'interest_admin_pct' => $cycle->markup_admin_pct,
-                'interest_profit_pct' => $cycle->markup_profit_pct,
-                'total_interest' => $this->markup_amount,
-                'interest_admin_amount' => $adminAmount,
-                'interest_profit_amount' => $profitAmount,
-                'total_repayable' => $this->total_repayable,
-                'tenure_months' => $cycle->tenure_months,
-                'monthly_installment' => $this->monthly_installment,
-                'multiplier_applied' => null,
-                'outstanding_balance' => $this->total_repayable,
-                'status' => 'active',
-                'applied_at' => $this->created_at,
-                'disbursed_by' => $releasedBy,
-                'disbursed_at' => now(),
-                'disbursement_method' => 'goods',
-                'disbursement_reference' => "COMMODITY-CYCLE-{$cycle->id}",
-            ]);
+        $subtotal = round((float) $this->lines()->sum('released_line_total'), 2);
 
-            $loan->generateSchedule(now()->copy()->addMonthsNoOverflow($cycle->moratorium_months));
-
+        if ($subtotal <= 0) {
             $this->update([
-                'loan_id' => $loan->id,
-                'status' => self::STATUS_ACTIVE,
+                'commodity_subtotal' => 0,
+                'markup_amount' => 0,
+                'total_repayable' => 0,
+                'monthly_installment' => 0,
+                'status' => self::STATUS_NOT_SUPPLIED,
                 'released_by' => $releasedBy,
                 'released_at' => now(),
             ]);
 
-            return $loan;
-        });
+            return null;
+        }
+
+        $markup = round($subtotal * $cycle->markupPctTotal() / 100, 2);
+        $total = round($subtotal + $markup, 2);
+
+        $this->update([
+            'commodity_subtotal' => $subtotal,
+            'markup_amount' => $markup,
+            'total_repayable' => $total,
+            'monthly_installment' => round($total / max(1, (int) $cycle->tenure_months), 2),
+        ]);
+
+        $product = LoanProduct::query()->where('code', LoanProduct::COMMODITY)->firstOrFail();
+
+        $adminAmount = round((float) $this->commodity_subtotal * (float) $cycle->markup_admin_pct / 100, 2);
+        $profitAmount = round((float) $this->markup_amount - $adminAmount, 2);
+
+        $loan = Loan::create([
+            'member_id' => $this->member_id,
+            'loan_product_id' => $product->id,
+            'loan_no' => Loan::generateLoanNo(),
+            'principal_amount' => $this->commodity_subtotal,
+            'interest_admin_pct' => $cycle->markup_admin_pct,
+            'interest_profit_pct' => $cycle->markup_profit_pct,
+            'total_interest' => $this->markup_amount,
+            'interest_admin_amount' => $adminAmount,
+            'interest_profit_amount' => $profitAmount,
+            'total_repayable' => $this->total_repayable,
+            'tenure_months' => $cycle->tenure_months,
+            'monthly_installment' => $this->monthly_installment,
+            'multiplier_applied' => null,
+            'outstanding_balance' => $this->total_repayable,
+            'status' => 'active',
+            'applied_at' => $this->created_at,
+            'disbursed_by' => $releasedBy,
+            'disbursed_at' => now(),
+            'disbursement_method' => 'goods',
+            'disbursement_reference' => "COMMODITY-CYCLE-{$cycle->id}",
+        ]);
+
+        $loan->generateSchedule(now()->copy()->addMonthsNoOverflow($cycle->moratorium_months));
+
+        $this->update([
+            'loan_id' => $loan->id,
+            'status' => self::STATUS_ACTIVE,
+            'released_by' => $releasedBy,
+            'released_at' => now(),
+        ]);
+
+        return $loan;
     }
 }

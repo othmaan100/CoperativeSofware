@@ -57,6 +57,19 @@
                         <x-text-input id="request_deadline" wire:model="request_deadline" type="date" class="mt-1 block w-full" />
                         <x-input-error :messages="$errors->get('request_deadline')" class="mt-1" />
                     </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <x-input-label for="tenure_months" value="Repayment period (months)" />
+                            <x-text-input id="tenure_months" wire:model="tenure_months" type="number" min="1" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('tenure_months')" class="mt-1" />
+                        </div>
+                        <div>
+                            <x-input-label for="moratorium_months" value="Months before deductions start" />
+                            <x-text-input id="moratorium_months" wire:model="moratorium_months" type="number" min="0" class="mt-1 block w-full" />
+                            <x-input-error :messages="$errors->get('moratorium_months')" class="mt-1" />
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-500">After opening, the Store Officer sets the item prices. Members can request once items are priced, and see their monthly deduction worked out from these terms.</p>
                 </div>
                 <div class="flex justify-end gap-2 mt-6">
                     <x-secondary-button wire:click="closeForm">Cancel</x-secondary-button>

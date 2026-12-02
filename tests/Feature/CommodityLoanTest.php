@@ -291,119 +291,6 @@ class CommodityLoanTest extends TestCase
         $this->assertEquals(120000, (float) $first->fresh()->commodity_subtotal, 'Charged for 2 bags only.');
     }
 
-    public function test_full_commodity_cycle_lifecycle_including_custom_item_promotion(): void
-    {
-        $secretary = User::factory()->create();
-        $secretary->assignRole('secretary');
-        $auditor = User::factory()->create();
-        $auditor->assignRole('auditor');
-        $storeOfficer = User::factory()->create();
-        $storeOfficer->assignRole('store_officer');
-        $chairman = User::factory()->create();
-        $chairman->assignRole('chairman');
-
-        $cycle = $this->openCycle($secretary);
-
-        $sugar = CommodityItem::where('description', 'BUA Sugar')->first();
-        $member = $this->makeActiveMember(['staff_id' => 'FCET-8001']);
-
-        // Member requests a catalogue item and a custom (not-listed) item.
-        Livewire::actingAs($member->user)
-            ->test(RequestCommodity::class)
-            ->set('lines.0.commodity_item_id', (string) $sugar->id)
-            ->set('lines.0.quantity', '2')
-            ->set('lines.0.unit_basis', 'bag')
-            ->call('addLine')
-            ->set('lines.1.custom_item_text', 'Groundnut Oil 4 Litres')
-            ->set('lines.1.quantity', '1')
-            ->set('lines.1.unit_basis', 'gallon')
-            ->set('salary_deduction_authorized', true)
-            ->call('submit');
-
-        $request = CommodityRequest::firstOrFail();
-        $this->assertSame('submitted', $request->status);
-        $this->assertSame(2, $request->lines()->count());
-
-        // Secretary closes the request window and finalizes pricing.
-        Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle])
-            ->call('closeRequestsNow');
-        $this->assertSame('requests_closed', $cycle->fresh()->status);
-
-        $pricingTest = Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
-            ->set('tenure_months', '3')
-            ->set('moratorium_months', '1');
-
-        // Fill in a price for every demanded item (BUA Sugar + the custom oil).
-        foreach ($cycle->fresh()->demandSummary() as $row) {
-            $key = $row->commodity_item_id ? "item-{$row->commodity_item_id}" : 'custom-'.strtolower($row->custom_item_text);
-            $price = $row->commodity_item_id ? 60000 : 8000; // 2 bags sugar @60k, 1 gallon oil @8k
-            $pricingTest->set("prices.{$key}", (string) $price);
-        }
-
-        $pricingTest->call('finalizePricing');
-
-        $cycle->refresh();
-        $this->assertSame('priced', $cycle->status);
-        $this->assertEquals(3, $cycle->tenure_months);
-        $this->assertEquals(1, $cycle->moratorium_months);
-
-        // The custom item must have been promoted into the permanent catalogue.
-        $promoted = CommodityItem::where('description', 'Groundnut Oil 4 Litres')->first();
-        $this->assertNotNull($promoted, 'A custom item priced during finalization must be auto-promoted into the catalogue.');
-        $this->assertNotNull($promoted->created_from_request_line_id);
-
-        $request->refresh();
-        // Subtotal = (2 x 60000) + (1 x 8000) = 128000. Markup 10% => 12800. Total 140800.
-        $this->assertEquals(128000, (float) $request->commodity_subtotal);
-        $this->assertEquals(12800, (float) $request->markup_amount);
-        $this->assertEquals(140800, (float) $request->total_repayable);
-        $this->assertSame('priced', $request->status);
-
-        // Auditor -> Store Officer -> Chairman, all cycle-wide (bulk) actions.
-        Livewire::actingAs($auditor)->test(CycleShow::class, ['cycle' => $cycle])->call('verify');
-        $this->assertSame('auditor_verified', $cycle->fresh()->status);
-
-        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])->call('approve');
-        $this->assertSame('store_approved', $cycle->fresh()->status);
-
-        Livewire::actingAs($chairman)->test(CycleShow::class, ['cycle' => $cycle->fresh()])->call('authorize_');
-        $this->assertSame('chairman_authorized', $cycle->fresh()->status);
-
-        // Store Officer releases goods to this specific member (everything in stock).
-        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
-            ->call('openRelease', $request->id)
-            ->call('confirmRelease');
-
-        $request->refresh();
-        $this->assertSame('active', $request->status);
-        $this->assertNotNull($request->loan_id);
-        $this->assertSame('active', $cycle->fresh()->status, 'Cycle should flip to active once the first release happens.');
-
-        $loan = Loan::findOrFail($request->loan_id);
-        $this->assertEquals(140800, (float) $loan->outstanding_balance);
-        $this->assertSame('goods', $loan->disbursement_method);
-        $this->assertSame(3, $loan->schedules()->count());
-
-        // First installment must fall due after the 1-month moratorium (i.e. 2 months from release).
-        $firstDue = $loan->schedules()->orderBy('installment_no')->first()->due_date;
-        $this->assertTrue($firstDue->gt(now()->addMonthNoOverflow()), 'First installment must fall after the moratorium, not immediately.');
-
-        // Repay it in full via the standard loan repayment batch mechanism (reused, not duplicated).
-        $treasurer = User::factory()->create();
-        $treasurer->assignRole('treasurer');
-
-        $csv = "staff_id,loan_no,amount\nFCET-8001,{$loan->loan_no},140800\n";
-        $file = UploadedFile::fake()->createWithContent('commodity-repay.csv', $csv);
-
-        Livewire::actingAs($treasurer)->test(LoanRepaymentBatches::class)
-            ->set('period', now()->format('Y-m'))->set('file', $file)->call('processUpload');
-
-        $batch = \App\Models\LoanRepaymentBatch::firstOrFail();
-        Livewire::actingAs($treasurer)->test(LoanRepaymentBatchShow::class, ['batch' => $batch])->call('post');
-
-        $this->assertSame('closed', $loan->fresh()->status);
-    }
-
     public function test_member_cannot_request_again_while_a_previous_commodity_loan_is_still_active(): void
     {
         $member = $this->makeActiveMember(['staff_id' => 'FCET-8101']);
@@ -467,56 +354,6 @@ class CommodityLoanTest extends TestCase
         Artisan::call('commodities:close-expired-cycles');
 
         $this->assertSame('requests_closed', $cycle->fresh()->status);
-    }
-
-    public function test_member_can_still_see_priced_totals_after_the_request_window_closes(): void
-    {
-        $secretary = User::factory()->create();
-        $secretary->assignRole('secretary');
-        $cycle = $this->openCycle($secretary);
-
-        $sugar = CommodityItem::where('description', 'BUA Sugar')->first();
-        $member = $this->makeActiveMember(['staff_id' => 'FCET-8201']);
-
-        Livewire::actingAs($member->user)
-            ->test(RequestCommodity::class)
-            ->set('lines.0.commodity_item_id', (string) $sugar->id)
-            ->set('lines.0.quantity', '1')
-            ->set('lines.0.unit_basis', 'bag')
-            ->set('salary_deduction_authorized', true)
-            ->call('submit');
-
-        $request = CommodityRequest::firstOrFail();
-
-        // Close the request window (this used to make the member's own page
-        // report "no open cycle" and hide their request entirely).
-        Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle])->call('closeRequestsNow');
-
-        $afterClose = Livewire::actingAs($member->user)->test(RequestCommodity::class);
-        $afterClose->assertSee($cycle->fresh()->name);
-        $afterClose->assertSee('BUA Sugar');
-        $afterClose->assertDontSee('There is no commodity cycle currently open');
-
-        // Now finalize pricing and confirm the member sees real totals.
-        $pricingTest = Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
-            ->set('tenure_months', '2')
-            ->set('moratorium_months', '0');
-
-        foreach ($cycle->fresh()->demandSummary() as $row) {
-            $key = $row->commodity_item_id ? "item-{$row->commodity_item_id}" : 'custom-'.strtolower($row->custom_item_text);
-            $pricingTest->set("prices.{$key}", '60000');
-        }
-        $pricingTest->call('finalizePricing');
-
-        $request->refresh();
-        $this->assertEquals(60000, (float) $request->commodity_subtotal);
-        $this->assertEquals(66000, (float) $request->total_repayable);
-        $this->assertEquals(33000, (float) $request->monthly_installment);
-
-        $memberView = Livewire::actingAs($member->user)->test(RequestCommodity::class);
-        $memberView->assertSee('66,000', false);
-        $memberView->assertSee('33,000', false);
-        $memberView->assertDontSee('There is no commodity cycle currently open');
     }
 
     public function test_catalogue_search_filters_by_description_type_brand_and_pack_unit(): void
@@ -626,83 +463,477 @@ class CommodityLoanTest extends TestCase
         $this->assertFalse($item->hasUnitOptions());
     }
 
-    public function test_request_form_offers_a_dropdown_of_configured_unit_options(): void
+    // ---------------------------------------------------------------------
+    // Cycles priced up front by the Store Officer, with a store inventory.
+    // ---------------------------------------------------------------------
+
+    protected function userWithRole(string $role): User
     {
-        $secretary = User::factory()->create();
-        $secretary->assignRole('secretary');
-        $this->openCycle($secretary);
+        $user = User::factory()->create();
+        $user->assignRole($role);
 
-        $item = CommodityItem::create([
-            'description' => 'Rice',
-            'type_brand' => 'Mama Gold',
-            'pack_unit' => '50kg Bag',
-            'unit_options' => ['Full bag', 'Half bag', 'Quarter bag'],
-            'is_active' => true,
-        ]);
-
-        $member = $this->makeActiveMember(['staff_id' => 'FCET-7602']);
-
-        Livewire::actingAs($member->user)
-            ->test(RequestCommodity::class)
-            ->set('lines.0.commodity_item_id', (string) $item->id)
-            ->assertSee('Full bag')
-            ->assertSee('Half bag')
-            ->assertSee('Quarter bag')
-            ->assertDontSee('e.g. carton, half bag, 2 litres');
+        return $user;
     }
 
-    public function test_request_is_rejected_when_unit_is_not_one_of_the_configured_options(): void
+    /** A new-style cycle: 3-month tenure, 1 month before deductions, 10% markup. */
+    protected function inventoryCycle(User $secretary, array $overrides = []): CommodityCycle
     {
-        $secretary = User::factory()->create();
-        $secretary->assignRole('secretary');
-        $this->openCycle($secretary);
-
-        $item = CommodityItem::create([
-            'description' => 'Rice',
-            'type_brand' => 'Mama Gold',
-            'pack_unit' => '50kg Bag',
-            'unit_options' => ['Full bag', 'Half bag', 'Quarter bag'],
-            'is_active' => true,
-        ]);
-
-        $member = $this->makeActiveMember(['staff_id' => 'FCET-7603']);
-
-        Livewire::actingAs($member->user)
-            ->test(RequestCommodity::class)
-            ->set('lines.0.commodity_item_id', (string) $item->id)
-            ->set('lines.0.quantity', '1')
-            ->set('lines.0.unit_basis', 'Eighth bag') // not one of the configured options
-            ->set('salary_deduction_authorized', true)
-            ->call('submit')
-            ->assertHasErrors(['lines.0.unit_basis']);
-
-        $this->assertSame(0, CommodityRequest::count());
+        return CommodityCycle::create(array_merge([
+            'name' => 'Inventory Cycle',
+            'request_deadline' => now()->addDays(14)->toDateString(),
+            'status' => CommodityCycle::STATUS_OPEN,
+            'uses_inventory' => true,
+            'tenure_months' => 3,
+            'moratorium_months' => 1,
+            'markup_admin_pct' => 2,
+            'markup_profit_pct' => 8,
+            'opened_by' => $secretary->id,
+        ], $overrides));
     }
 
-    public function test_item_without_unit_options_still_accepts_free_text_on_submit(): void
+    protected function riceWithUnits(): CommodityItem
     {
-        $secretary = User::factory()->create();
-        $secretary->assignRole('secretary');
-        $this->openCycle($secretary);
-
-        $item = CommodityItem::create([
-            'description' => 'Assorted Item',
-            'pack_unit' => 'Carton',
-            'unit_options' => null,
-            'is_active' => true,
+        return CommodityItem::create([
+            'description' => 'Rice', 'type_brand' => 'Mama Gold', 'pack_unit' => '50kg Bag',
+            'unit_options' => ['Full bag', 'Half bag'], 'is_active' => true,
         ]);
+    }
 
-        $member = $this->makeActiveMember(['staff_id' => 'FCET-7604']);
+    protected function price(CommodityCycle $cycle, CommodityItem $item, string $unit, float $price, User $by): \App\Models\CommodityCyclePrice
+    {
+        return $cycle->prices()->create(['commodity_item_id' => $item->id, 'unit' => $unit, 'unit_price' => $price, 'set_by' => $by->id, 'set_at' => now()]);
+    }
 
-        Livewire::actingAs($member->user)
-            ->test(RequestCommodity::class)
-            ->set('lines.0.commodity_item_id', (string) $item->id)
-            ->set('lines.0.quantity', '3')
-            ->set('lines.0.unit_basis', 'my own custom description')
+    protected function sku(CommodityItem $item, string $unit): string
+    {
+        return CommodityCycle::demandKey($item->id, null, $unit);
+    }
+
+    public function test_secretary_opens_a_cycle_with_repayment_terms(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+
+        Livewire::actingAs($secretary)->test(\App\Livewire\Commodities\CyclesIndex::class)
+            ->call('openCreate')
+            ->set('name', 'December Cycle')
+            ->set('tenure_months', '4')
+            ->set('moratorium_months', '2')
+            ->call('create')
+            ->assertHasNoErrors();
+
+        $cycle = CommodityCycle::where('name', 'December Cycle')->firstOrFail();
+        $this->assertTrue($cycle->uses_inventory);
+        $this->assertSame(4, $cycle->tenure_months);
+        $this->assertSame(2, $cycle->moratorium_months);
+    }
+
+    public function test_store_officer_prices_items_per_unit_and_the_secretary_no_longer_can(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary);
+        $rice = $this->riceWithUnits();
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->assertSee('Item Prices for this Cycle')
+            ->set('storePrices.'.$this->sku($rice, 'Full bag'), '80000')
+            ->set('storePrices.'.$this->sku($rice, 'Half bag'), '42000')
+            ->call('saveCyclePrices')
+            ->assertHasNoErrors();
+
+        $prices = $cycle->prices()->where('commodity_item_id', $rice->id)->pluck('unit_price', 'unit');
+        $this->assertEquals(80000, (float) $prices['Full bag']);
+        $this->assertEquals(42000, (float) $prices['Half bag']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'commodity.prices_set']);
+
+        $this->assertFalse($secretary->can('price_commodity_cycle'));
+        Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle])
+            ->call('saveCyclePrices')
+            ->assertForbidden();
+    }
+
+    public function test_member_sees_amount_interest_total_and_monthly_deduction_while_applying(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary);
+        $sugar = CommodityItem::where('description', 'BUA Sugar')->firstOrFail();
+        $rice = $this->riceWithUnits();
+        $sugarPrice = $this->price($cycle, $sugar, '50Kg Bag', 60000, $storeOfficer);
+        $halfBag = $this->price($cycle, $rice, 'Half bag', 42000, $storeOfficer);
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9001']);
+
+        // 2 × 60,000 + 1 × 42,000 = 162,000; 10% interest = 16,200; total 178,200; over 3 months = 59,400.
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->set('lines.0.price_id', (string) $sugarPrice->id)
+            ->set('lines.0.quantity', '2')
+            ->call('addLine')
+            ->set('lines.1.price_id', (string) $halfBag->id)
+            ->set('lines.1.quantity', '1')
+            ->assertSeeText('₦120,000.00')
+            ->assertSeeText('₦162,000.00')
+            ->assertSeeText('₦16,200.00')
+            ->assertSeeText('₦178,200.00')
+            ->assertSeeText('₦59,400.00')
+            ->call('addLine')
+            ->set('lines.2.custom_item_text', 'Groundnut Oil')
+            ->set('lines.2.unit_basis', '4 litres')
+            ->set('lines.2.quantity', '1')
+            ->assertSeeText('not included yet')
             ->set('salary_deduction_authorized', true)
             ->call('submit')
             ->assertHasNoErrors();
 
-        $this->assertSame(1, CommodityRequest::count());
+        $request = CommodityRequest::with('lines')->firstOrFail();
+        $this->assertSame('submitted', $request->status);
+        $this->assertEquals(162000, (float) $request->commodity_subtotal);
+        $this->assertEquals(16200, (float) $request->markup_amount);
+        $this->assertEquals(178200, (float) $request->total_repayable);
+        $this->assertEquals(59400, (float) $request->monthly_installment);
+
+        $riceLine = $request->lines->firstWhere('commodity_item_id', $rice->id);
+        $this->assertSame('Half bag', $riceLine->unit_basis);
+        $this->assertEquals(42000, (float) $riceLine->fixed_unit_price);
+        $other = $request->lines->firstWhere('custom_item_text', 'Groundnut Oil');
+        $this->assertNull($other->fixed_unit_price, '"Other" items are priced after requests close.');
+
+        // Editing again shows the same priced lines.
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->assertSet('lines.0.price_id', (string) $sugarPrice->id)
+            ->assertSeeText('₦178,200.00');
+    }
+
+    public function test_member_cannot_pick_an_item_that_is_not_priced_in_this_cycle(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary);
+        $older = $this->inventoryCycle($secretary, ['name' => 'Old', 'status' => CommodityCycle::STATUS_ACTIVE]);
+        $sugar = CommodityItem::where('description', 'BUA Sugar')->firstOrFail();
+        $this->price($cycle, $sugar, '50Kg Bag', 60000, $storeOfficer);
+        $stale = $this->price($older, $sugar, '50Kg Bag', 50000, $storeOfficer);
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9002']);
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->set('lines.0.price_id', (string) $stale->id)
+            ->set('lines.0.quantity', '1')
+            ->set('salary_deduction_authorized', true)
+            ->call('submit')
+            ->assertHasErrors(['lines.0.price_id']);
+
+        $this->assertSame(0, CommodityRequest::count());
+    }
+
+    public function test_changing_a_price_while_open_reprices_submitted_requests(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary);
+        $sugar = CommodityItem::where('description', 'BUA Sugar')->firstOrFail();
+        $sugarPrice = $this->price($cycle, $sugar, '50Kg Bag', 60000, $storeOfficer);
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9003']);
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->set('lines.0.price_id', (string) $sugarPrice->id)
+            ->set('lines.0.quantity', '2')
+            ->set('salary_deduction_authorized', true)
+            ->call('submit');
+
+        $key = $this->sku($sugar, '50Kg Bag');
+        $component = Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->assertSet("storePrices.{$key}", '60000')
+            ->set("storePrices.{$key}", '')
+            ->call('saveCyclePrices')
+            ->assertHasErrors("storePrices.{$key}"); // already requested — must keep a price
+
+        $component->set("storePrices.{$key}", '65000')->call('saveCyclePrices')->assertHasNoErrors();
+
+        $request = CommodityRequest::firstOrFail();
+        $this->assertEquals(130000, (float) $request->commodity_subtotal);
+        $this->assertEquals(143000, (float) $request->total_repayable);
+        $this->assertEquals(65000, (float) $request->lines()->first()->fixed_unit_price);
+    }
+
+    public function test_full_inventory_cycle_from_pricing_to_release(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $auditor = $this->userWithRole('auditor');
+        $chairman = $this->userWithRole('chairman');
+
+        $cycle = $this->inventoryCycle($secretary);
+        $sugar = CommodityItem::where('description', 'BUA Sugar')->firstOrFail();
+        $sugarPrice = $this->price($cycle, $sugar, '50Kg Bag', 60000, $storeOfficer);
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9004']);
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->set('lines.0.price_id', (string) $sugarPrice->id)
+            ->set('lines.0.quantity', '2')
+            ->call('addLine')
+            ->set('lines.1.custom_item_text', 'Groundnut Oil 4 Litres')
+            ->set('lines.1.unit_basis', 'gallon')
+            ->set('lines.1.quantity', '1')
+            ->set('salary_deduction_authorized', true)
+            ->call('submit');
+        $request = CommodityRequest::firstOrFail();
+
+        Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle])->call('closeRequestsNow');
+
+        // Store Officer prices only the "Other" item; sugar keeps its price.
+        $demand = $cycle->fresh()->demandSummary();
+        $oilRow = $demand->first(fn ($row) => ! $row->commodity_item_id);
+        $this->assertNotNull($demand->first(fn ($row) => $row->commodity_item_id === $sugar->id)->price);
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->call('finalizePricing')
+            ->assertHasErrors("prices.{$oilRow->key}")
+            ->set("prices.{$oilRow->key}", '8000')
+            ->call('finalizePricing')
+            ->assertHasNoErrors();
+
+        $cycle->refresh();
+        $this->assertSame('priced', $cycle->status);
+        $oil = CommodityItem::where('description', 'Groundnut Oil 4 Litres')->firstOrFail();
+        $this->assertNotNull($oil->created_from_request_line_id, 'The "Other" item is added to the catalogue.');
+
+        $request->refresh();
+        $this->assertEquals(128000, (float) $request->commodity_subtotal);
+        $this->assertEquals(140800, (float) $request->total_repayable);
+        $this->assertSame('priced', $request->status);
+
+        // Auditor, then straight to the Chairman — no separate stock count.
+        Livewire::actingAs($auditor)->test(CycleShow::class, ['cycle' => $cycle])->call('verify');
+        $this->assertSame('auditor_verified', $cycle->fresh()->status);
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->assertDontSee('Store Officer: Verify Stock in Store');
+        Livewire::actingAs($chairman)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->assertSee('Chairman: Authorize Cycle')
+            ->call('authorize_');
+        $this->assertSame('chairman_authorized', $cycle->fresh()->status);
+
+        // Goods arrive in the store.
+        Livewire::actingAs($storeOfficer)->test(\App\Livewire\Commodities\Inventory::class)
+            ->assertSet('cycleId', $cycle->id)
+            ->call('openForm', 'received')
+            ->set('sku', $this->sku($sugar, '50Kg Bag'))
+            ->set('quantity', '2')
+            ->set('unit_cost', '55000')
+            ->set('reference', 'Delivery note 114')
+            ->call('record')
+            ->assertHasNoErrors()
+            ->call('openForm', 'received')
+            ->set('sku', $this->sku($oil, 'gallon'))
+            ->set('quantity', '1')
+            ->call('record')
+            ->assertHasNoErrors()
+            ->assertSeeText('₦110,000.00');
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->call('openRelease', $request->id)
+            ->call('confirmRelease')
+            ->assertHasNoErrors();
+
+        $request->refresh();
+        $this->assertSame('active', $request->status);
+        $loan = Loan::findOrFail($request->loan_id);
+        $this->assertEquals(140800, (float) $loan->outstanding_balance);
+        $this->assertSame(3, $loan->schedules()->count());
+
+        $this->assertEquals(0, \App\Models\CommodityStockMovement::balance($cycle->id, $sugar->id, '50Kg Bag'));
+        $this->assertDatabaseHas('commodity_stock_movements', [
+            'commodity_cycle_id' => $cycle->id, 'commodity_item_id' => $sugar->id, 'type' => 'released',
+            'quantity' => -2, 'commodity_request_id' => $request->id,
+        ]);
+    }
+
+    /** Authorized inventory cycle: two members want 3 and 2 bags of sugar. */
+    protected function authorizedInventoryCycleWithTwoMembers(): array
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary, ['status' => CommodityCycle::STATUS_CHAIRMAN_AUTHORIZED]);
+        $sugar = CommodityItem::where('description', 'BUA Sugar')->firstOrFail();
+        $this->price($cycle, $sugar, '50Kg Bag', 60000, $storeOfficer);
+
+        $requests = [];
+        foreach (['FCET-9101' => 3, 'FCET-9102' => 2] as $staffId => $bags) {
+            $member = $this->makeActiveMember(['staff_id' => $staffId]);
+            $request = CommodityRequest::create(['commodity_cycle_id' => $cycle->id, 'member_id' => $member->id, 'salary_deduction_authorized' => true, 'status' => CommodityRequest::STATUS_PRICED]);
+            $request->lines()->create(['commodity_item_id' => $sugar->id, 'quantity' => $bags, 'unit_basis' => '50Kg Bag', 'fixed_unit_price' => 60000, 'line_total' => $bags * 60000]);
+            $request->refreshTotals();
+            $requests[] = $request;
+        }
+
+        return [$cycle, $requests, $storeOfficer, $sugar];
+    }
+
+    public function test_release_is_capped_by_good_stock_in_the_inventory(): void
+    {
+        [$cycle, [$first, $second], $storeOfficer, $sugar] = $this->authorizedInventoryCycleWithTwoMembers();
+        $key = $this->sku($sugar, '50Kg Bag');
+
+        // 4 bags received, 1 found spoilt → 3 good. Cannot write off more than is there.
+        Livewire::actingAs($storeOfficer)->test(\App\Livewire\Commodities\Inventory::class)
+            ->call('openForm', 'received')->set('sku', $key)->set('quantity', '4')->call('record')
+            ->call('openForm', 'damaged')->set('sku', $key)->set('quantity', '1')->call('record')
+            ->assertHasErrors('note') // damage needs an explanation
+            ->set('note', 'Bag torn, sugar wet')->call('record')->assertHasNoErrors()
+            ->call('openForm', 'written_off')->set('sku', $key)->set('quantity', '10')->set('note', 'Returned')->call('record')
+            ->assertHasErrors('quantity');
+
+        $this->assertEquals(3, \App\Models\CommodityStockMovement::balance($cycle->id, $sugar->id, '50Kg Bag'));
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->call('openRelease', $first->id)
+            ->call('confirmRelease')
+            ->assertHasNoErrors();
+        $this->assertEquals(3, (float) $first->lines()->first()->quantity_released);
+
+        $line = $second->lines()->first();
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->call('openRelease', $second->id)
+            ->assertSet("releaseQuantities.{$line->id}", '0')
+            ->assertSet("releaseReasons.{$line->id}", 'not_in_stock')
+            ->set("releaseQuantities.{$line->id}", '1')
+            ->call('confirmRelease')
+            ->assertHasErrors("releaseQuantities.{$line->id}")
+            ->set("releaseQuantities.{$line->id}", '0')
+            ->call('confirmRelease')
+            ->assertHasNoErrors();
+
+        $this->assertSame(CommodityRequest::STATUS_NOT_SUPPLIED, $second->fresh()->status);
+        $this->assertEquals(0, \App\Models\CommodityStockMovement::balance($cycle->id, $sugar->id, '50Kg Bag'));
+    }
+
+    public function test_items_found_damaged_at_release_are_recorded_in_the_inventory(): void
+    {
+        [$cycle, [$first], $storeOfficer, $sugar] = $this->authorizedInventoryCycleWithTwoMembers();
+        \App\Models\CommodityStockMovement::create([
+            'commodity_cycle_id' => $cycle->id, 'commodity_item_id' => $sugar->id, 'unit' => '50Kg Bag',
+            'type' => 'received', 'quantity' => 5, 'occurred_on' => now()->toDateString(), 'recorded_by' => $storeOfficer->id,
+        ]);
+        $line = $first->lines()->first();
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->call('openRelease', $first->id)
+            ->set("releaseQuantities.{$line->id}", '2')
+            ->set("releaseReasons.{$line->id}", 'damaged')
+            ->call('confirmRelease')
+            ->assertHasNoErrors();
+
+        // 5 − 2 released − 1 damaged = 2 good left.
+        $this->assertEquals(2, \App\Models\CommodityStockMovement::balance($cycle->id, $sugar->id, '50Kg Bag'));
+        $this->assertDatabaseHas('commodity_stock_movements', ['commodity_cycle_id' => $cycle->id, 'type' => 'damaged', 'quantity' => -1]);
+        $this->assertEquals(120000, (float) $first->fresh()->commodity_subtotal, 'Charged for 2 bags only.');
+    }
+
+    public function test_leftover_stock_carries_over_to_the_next_cycle(): void
+    {
+        [$cycle, $requests, $storeOfficer, $sugar] = $this->authorizedInventoryCycleWithTwoMembers();
+        \App\Models\CommodityStockMovement::create([
+            'commodity_cycle_id' => $cycle->id, 'commodity_item_id' => $sugar->id, 'unit' => '50Kg Bag',
+            'type' => 'received', 'quantity' => 5, 'occurred_on' => now()->toDateString(), 'recorded_by' => $storeOfficer->id,
+        ]);
+        $key = $this->sku($sugar, '50Kg Bag');
+
+        // No later cycle yet.
+        Livewire::actingAs($storeOfficer)->test(\App\Livewire\Commodities\Inventory::class, ['cycleId' => $cycle->id])
+            ->call('openCarryOver')
+            ->assertSet('mode', '');
+
+        $next = $this->inventoryCycle(User::find($cycle->opened_by), ['name' => 'Next Cycle']);
+
+        Livewire::actingAs($storeOfficer)->test(\App\Livewire\Commodities\Inventory::class)
+            ->set('cycleId', $cycle->id)
+            ->call('openCarryOver')
+            ->assertSet('carryTargetId', $next->id)
+            ->assertSet("carryQuantities.{$key}", '5')
+            ->set("carryQuantities.{$key}", '6')
+            ->call('carryOver')
+            ->assertHasErrors("carryQuantities.{$key}")
+            ->set("carryQuantities.{$key}", '3')
+            ->call('carryOver')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(2, \App\Models\CommodityStockMovement::balance($cycle->id, $sugar->id, '50Kg Bag'));
+        $this->assertEquals(3, \App\Models\CommodityStockMovement::balance($next->id, $sugar->id, '50Kg Bag'));
+        $this->assertDatabaseHas('commodity_stock_movements', ['commodity_cycle_id' => $next->id, 'type' => 'carried_in', 'related_cycle_id' => $cycle->id]);
+    }
+
+    public function test_chairman_and_secretary_can_monitor_inventory_but_not_change_it(): void
+    {
+        [$cycle, $requests, $storeOfficer, $sugar] = $this->authorizedInventoryCycleWithTwoMembers();
+        \App\Models\CommodityStockMovement::create([
+            'commodity_cycle_id' => $cycle->id, 'commodity_item_id' => $sugar->id, 'unit' => '50Kg Bag',
+            'type' => 'received', 'quantity' => 4, 'reference' => 'Invoice 88', 'occurred_on' => now()->toDateString(), 'recorded_by' => $storeOfficer->id,
+        ]);
+
+        foreach (['chairman', 'secretary'] as $role) {
+            $viewer = $this->userWithRole($role);
+            Livewire::actingAs($viewer)->test(\App\Livewire\Commodities\Inventory::class)
+                ->assertOk()
+                ->assertSee('Stock Status')
+                ->assertSee('Invoice 88')
+                ->assertSeeText('Short by 1') // 5 bags requested, 4 on hand
+                ->assertDontSee('Receive Goods');
+
+            Livewire::actingAs($viewer)->test(\App\Livewire\Commodities\Inventory::class)
+                ->call('openForm', 'received')
+                ->assertForbidden();
+        }
+
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9199']);
+        Livewire::actingAs($member->user)->test(\App\Livewire\Commodities\Inventory::class)->assertForbidden();
+    }
+
+    public function test_member_sees_final_totals_after_other_items_are_priced(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary, ['tenure_months' => 2]);
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9201']);
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->set('lines.0.custom_item_text', 'Semovita')
+            ->set('lines.0.unit_basis', 'bag')
+            ->set('lines.0.quantity', '1')
+            ->set('salary_deduction_authorized', true)
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle])->call('closeRequestsNow');
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->assertSee($cycle->name)
+            ->assertSee('Semovita')
+            ->assertDontSee('There is no commodity cycle currently open');
+
+        $row = $cycle->fresh()->demandSummary()->first();
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->set("prices.{$row->key}", '60000')
+            ->call('finalizePricing')
+            ->assertHasNoErrors();
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->assertSee('66,000', false)
+            ->assertSee('33,000', false);
+    }
+
+    public function test_item_units_show_in_the_member_dropdown_with_their_prices(): void
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary);
+        $rice = $this->riceWithUnits();
+        $this->price($cycle, $rice, 'Full bag', 80000, $storeOfficer);
+        $this->price($cycle, $rice, 'Half bag', 42000, $storeOfficer);
+        $member = $this->makeActiveMember(['staff_id' => 'FCET-9301']);
+
+        Livewire::actingAs($member->user)->test(RequestCommodity::class)
+            ->assertSee('Full bag')
+            ->assertSee('Half bag')
+            ->assertSee('80,000.00')
+            ->assertSee('42,000.00')
+            ->assertDontSee('Quarter bag');
     }
 }

@@ -7,6 +7,7 @@ use App\Models\CommodityCycle;
 use App\Models\CommodityItem;
 use App\Models\CommodityRequest;
 use App\Models\CommodityRequestLine;
+use App\Models\CommodityStockMovement;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
@@ -17,6 +18,9 @@ class CycleShow extends Component
     public CommodityCycle $cycle;
 
     public array $prices = [];
+
+    /** Store Officer's per-unit prices while the cycle is open (SKU key => price). */
+    public array $storePrices = [];
 
     public string $tenure_months = '';
 
@@ -52,9 +56,10 @@ class CycleShow extends Component
         $this->markup_profit_pct = (string) $cycle->markup_profit_pct;
 
         foreach ($this->cycle->demandSummary() as $row) {
-            $key = $row->commodity_item_id ? "item-{$row->commodity_item_id}" : 'custom-'.strtolower($row->custom_item_text);
-            $this->prices[$key] = '';
+            $this->prices[$row->key] = '';
         }
+
+        $this->fillStorePrices();
 
         $this->fillVerificationInputs();
     }
@@ -89,35 +94,208 @@ class CycleShow extends Component
      * for it is removed — used when the committee simply couldn't source
      * it in the market.
      */
-    public function removeDemandItem(?int $itemId, ?string $customText): void
+    public function removeDemandItem(string $key): void
     {
         abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
         abort_unless($this->cycle->status === CommodityCycle::STATUS_REQUESTS_CLOSED, 400);
 
+        $row = $this->cycle->demandSummary()->firstWhere('key', $key);
+        abort_unless($row, 404);
+
         CommodityRequestLine::query()
             ->whereHas('request', fn ($q) => $q->where('commodity_cycle_id', $this->cycle->id))
-            ->when($itemId, fn ($q) => $q->where('commodity_item_id', $itemId))
-            ->when(! $itemId, fn ($q) => $q->whereNull('commodity_item_id')->where('custom_item_text', $customText))
+            ->when($row->commodity_item_id, fn ($q) => $q->where('commodity_item_id', $row->commodity_item_id))
+            ->when(! $row->commodity_item_id, fn ($q) => $q->whereNull('commodity_item_id')->where('custom_item_text', $row->custom_item_text))
+            ->where('unit_basis', $row->unit_basis)
             ->delete();
 
-        $key = $itemId ? "item-{$itemId}" : 'custom-'.strtolower($customText);
         unset($this->prices[$key]);
 
-        $itemLabel = $itemId ? (CommodityItem::find($itemId)?->label() ?? "item #{$itemId}") : $customText;
-        ActivityLog::record('commodity.demand_item_removed', "Removed item \"{$itemLabel}\" from cycle \"{$this->cycle->name}\" demand.", $this->cycle, ['commodity_item_id' => $itemId, 'custom_text' => $customText]);
+        // Members who requested it are no longer charged for it.
+        foreach ($this->cycle->requests()->where('status', '!=', CommodityRequest::STATUS_CANCELLED)->get() as $request) {
+            $request->refreshTotals();
+        }
+
+        ActivityLog::record('commodity.demand_item_removed', "Removed item \"{$row->label}\" from cycle \"{$this->cycle->name}\" demand.", $this->cycle, ['commodity_item_id' => $row->commodity_item_id, 'custom_text' => $row->custom_item_text, 'unit' => $row->unit_basis]);
 
         session()->flash('status', 'Item removed from this cycle for every member who requested it.');
+    }
+
+    /**
+     * Every active catalogue item in each of its units — what the Store
+     * Officer can price for this cycle (SKU key => item, unit).
+     */
+    protected function catalogueSkus(): \Illuminate\Support\Collection
+    {
+        return CommodityItem::query()->where('is_active', true)->orderBy('description')->orderBy('type_brand')->get()
+            ->flatMap(fn (CommodityItem $item) => collect($item->units())->map(fn ($unit) => (object) [
+                'key' => CommodityCycle::demandKey($item->id, null, $unit),
+                'item' => $item,
+                'unit' => $unit,
+                'label' => CommodityItem::skuLabel($item, $unit),
+            ]))
+            ->keyBy('key');
+    }
+
+    protected function fillStorePrices(): void
+    {
+        $this->storePrices = [];
+
+        if (! $this->cycle->uses_inventory) {
+            return;
+        }
+
+        foreach ($this->cycle->prices()->whereNotNull('unit')->get() as $price) {
+            $this->storePrices[CommodityCycle::demandKey((int) $price->commodity_item_id, null, $price->unit)] = $this->plainNumber((float) $price->unit_price);
+        }
+    }
+
+    /** Pre-fill the price inputs from the most recent earlier cycle's prices. */
+    public function copyPreviousPrices(): void
+    {
+        abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
+        abort_unless($this->cycle->isPricingOpen(), 400);
+
+        $previous = CommodityCycle::query()
+            ->where('id', '!=', $this->cycle->id)
+            ->where('uses_inventory', true)
+            ->whereHas('prices', fn ($q) => $q->whereNotNull('unit'))
+            ->latest('id')
+            ->first();
+
+        if (! $previous) {
+            session()->flash('error', 'There is no earlier cycle with prices to copy.');
+
+            return;
+        }
+
+        $skus = $this->catalogueSkus();
+        $copied = 0;
+        foreach ($previous->prices()->whereNotNull('unit')->get() as $price) {
+            $key = CommodityCycle::demandKey((int) $price->commodity_item_id, null, $price->unit);
+            if ($skus->has($key) && ($this->storePrices[$key] ?? '') === '') {
+                $this->storePrices[$key] = $this->plainNumber((float) $price->unit_price);
+                $copied++;
+            }
+        }
+
+        session()->flash('status', "{$copied} price(s) copied from \"{$previous->name}\". Review them, then press Save Prices.");
+    }
+
+    /**
+     * Store Officer sets (or updates) the fixed price of each item per unit
+     * while the cycle is open. Members only see and can request priced items;
+     * changing a price re-prices requests already submitted.
+     */
+    public function saveCyclePrices(): void
+    {
+        abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
+        abort_unless($this->cycle->isPricingOpen(), 400);
+
+        $skus = $this->catalogueSkus();
+        $rules = [];
+        foreach ($skus as $key => $sku) {
+            $rules["storePrices.{$key}"] = ['nullable', 'numeric', 'gt:0'];
+        }
+        $this->validate($rules, ['storePrices.*.gt' => 'Price must be more than zero.', 'storePrices.*.numeric' => 'Enter a number.']);
+
+        $existing = $this->cycle->prices()->whereNotNull('unit')->get()
+            ->keyBy(fn ($p) => CommodityCycle::demandKey((int) $p->commodity_item_id, null, $p->unit));
+
+        $changes = [];
+
+        foreach ($existing as $key => $price) {
+            if (($this->storePrices[$key] ?? '') === '' && $price->quantityRequested() > 0) {
+                $this->addError("storePrices.{$key}", 'Members have already requested this — it must keep a price.');
+
+                return;
+            }
+        }
+
+        DB::transaction(function () use ($skus, $existing, &$changes) {
+            foreach ($skus as $key => $sku) {
+                $value = trim((string) ($this->storePrices[$key] ?? ''));
+                $price = $existing->get($key);
+
+                if ($value === '') {
+                    if ($price) {
+                        $price->delete();
+                        $changes[] = "{$sku->label}: removed";
+                    }
+
+                    continue;
+                }
+
+                $amount = round((float) $value, 2);
+
+                if (! $price) {
+                    $this->cycle->prices()->create([
+                        'commodity_item_id' => $sku->item->id,
+                        'unit' => $sku->unit,
+                        'unit_price' => $amount,
+                        'set_by' => Auth::id(),
+                        'set_at' => now(),
+                    ]);
+                    $changes[] = "{$sku->label}: ₦".number_format($amount, 2);
+                } elseif (abs((float) $price->unit_price - $amount) >= 0.005) {
+                    $changes[] = "{$sku->label}: ₦".number_format((float) $price->unit_price, 2).' → ₦'.number_format($amount, 2);
+                    $price->update(['unit_price' => $amount, 'set_by' => Auth::id(), 'set_at' => now()]);
+                    $this->cycle->applyItemPrice($sku->item->id, $amount, $sku->unit);
+                }
+            }
+
+            if ($changes) {
+                $this->cycle->recalculateRequestTotals();
+            }
+        });
+
+        if ($changes) {
+            ActivityLog::record('commodity.prices_set', "Set prices for cycle \"{$this->cycle->name}\": ".implode('; ', $changes).'.', $this->cycle, ['changes' => $changes]);
+        }
+
+        $this->cycle->unsetRelation('prices');
+        $this->fillStorePrices();
+        session()->flash('status', $changes ? count($changes).' price(s) saved. Members can now request priced items.' : 'No price changes to save.');
+    }
+
+    /** Secretary sets the repayment period and grace months members see when applying. */
+    public function saveTerms(): void
+    {
+        abort_unless(Auth::user()->can('manage_commodity_cycles'), 403);
+        abort_unless(in_array($this->cycle->status, [CommodityCycle::STATUS_OPEN, CommodityCycle::STATUS_REQUESTS_CLOSED], true), 400);
+
+        $validated = $this->validate([
+            'tenure_months' => ['required', 'integer', 'min:1', 'max:60'],
+            'moratorium_months' => ['required', 'integer', 'min:0', 'max:12'],
+        ]);
+
+        $this->cycle->update($validated);
+        $this->cycle->recalculateRequestTotals();
+
+        ActivityLog::record('commodity.terms_changed', "Set repayment terms for cycle \"{$this->cycle->name}\": {$validated['tenure_months']} months, {$validated['moratorium_months']} month(s) before deductions start.", $this->cycle, $validated);
+        session()->flash('status', 'Repayment terms saved.');
     }
 
     public function finalizePricing(): void
     {
         abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
         abort_unless($this->cycle->status === CommodityCycle::STATUS_REQUESTS_CLOSED, 400);
+        $this->resetErrorBag();
 
-        $validated = $this->validate([
-            'tenure_months' => ['required', 'integer', 'min:1'],
-            'moratorium_months' => ['required', 'integer', 'min:0'],
-        ]);
+        if ($this->cycle->uses_inventory) {
+            // Terms were set by the Secretary when opening the cycle.
+            if (! $this->cycle->tenure_months) {
+                session()->flash('error', 'The Secretary must set the repayment period (Repayment Terms) before prices can be finalized.');
+
+                return;
+            }
+            $validated = ['tenure_months' => $this->cycle->tenure_months, 'moratorium_months' => (int) $this->cycle->moratorium_months];
+        } else {
+            $validated = $this->validate([
+                'tenure_months' => ['required', 'integer', 'min:1'],
+                'moratorium_months' => ['required', 'integer', 'min:0'],
+            ]);
+        }
 
         $demand = $this->cycle->demandSummary();
 
@@ -127,23 +305,27 @@ class CycleShow extends Component
             return;
         }
 
-        foreach ($demand as $row) {
-            $key = $row->commodity_item_id ? "item-{$row->commodity_item_id}" : 'custom-'.strtolower($row->custom_item_text);
-            $price = $this->prices[$key] ?? '';
+        // Items already priced while the cycle was open keep that price; only
+        // "Other" items members asked for (and any item in an unpriced unit)
+        // need one now.
+        $toPrice = $demand->filter(fn ($row) => ! $row->price);
+
+        foreach ($toPrice as $row) {
+            $price = $this->prices[$row->key] ?? '';
 
             if (! is_numeric($price) || (float) $price <= 0) {
-                $this->addError("prices.{$key}", 'Enter a unit price for every item before finalizing.');
+                $this->addError("prices.{$row->key}", 'Enter a unit price for every item before finalizing.');
 
                 return;
             }
         }
 
-        DB::transaction(function () use ($validated, $demand) {
+        DB::transaction(function () use ($validated, $toPrice) {
             $userId = Auth::id();
+            $promoted = [];
 
-            foreach ($demand as $row) {
-                $key = $row->commodity_item_id ? "item-{$row->commodity_item_id}" : 'custom-'.strtolower($row->custom_item_text);
-                $price = (float) $this->prices[$key];
+            foreach ($toPrice as $row) {
+                $price = (float) $this->prices[$row->key];
                 $itemId = $row->commodity_item_id;
 
                 // A custom (not-in-catalogue) item gets promoted into the permanent
@@ -154,9 +336,10 @@ class CycleShow extends Component
                         ->whereHas('request', fn ($q) => $q->where('commodity_cycle_id', $this->cycle->id))
                         ->whereNull('commodity_item_id')
                         ->where('custom_item_text', $row->custom_item_text)
+                        ->where('unit_basis', $row->unit_basis)
                         ->get();
 
-                    $itemId = CommodityItem::create([
+                    $itemId = $promoted[strtolower(trim($row->custom_item_text))] ??= CommodityItem::create([
                         'description' => $row->custom_item_text,
                         'type_brand' => null,
                         'pack_unit' => $row->unit_basis,
@@ -169,13 +352,14 @@ class CycleShow extends Component
 
                 $this->cycle->prices()->create([
                     'commodity_item_id' => $itemId,
+                    'unit' => $row->unit_basis,
                     'custom_item_text' => $row->custom_item_text,
                     'unit_price' => $price,
                     'set_by' => $userId,
                     'set_at' => now(),
                 ]);
 
-                $this->cycle->applyItemPrice($itemId, $price);
+                $this->cycle->applyItemPrice($itemId, $price, $row->unit_basis);
             }
 
             $this->cycle->update([
@@ -255,7 +439,7 @@ class CycleShow extends Component
                     'revised_by' => Auth::id(),
                     'revised_at' => now(),
                 ]);
-                $this->cycle->applyItemPrice($price->commodity_item_id, $new);
+                $this->cycle->applyItemPrice($price->commodity_item_id, $new, $price->unit);
 
                 $changes[] = ['item' => $price->label(), 'from' => $old, 'to' => $new];
             }
@@ -296,6 +480,7 @@ class CycleShow extends Component
     public function approve(): void
     {
         abort_unless(Auth::user()->can('approve_commodity_cycle'), 403);
+        abort_if($this->cycle->uses_inventory, 400, 'This cycle uses the store inventory records instead of a stock count.');
         abort_unless($this->cycle->status === CommodityCycle::STATUS_AUDITOR_VERIFIED, 400);
 
         $prices = $this->cycle->prices()->with('commodityItem')->get();
@@ -349,7 +534,9 @@ class CycleShow extends Component
     public function authorize_(): void
     {
         abort_unless(Auth::user()->can('authorize_commodity_cycle'), 403);
-        abort_unless($this->cycle->status === CommodityCycle::STATUS_STORE_APPROVED, 400);
+        // Inventory cycles go straight from the Auditor to the Chairman; stock is
+        // tracked by the store records rather than a separate stock count.
+        abort_unless($this->cycle->status === ($this->cycle->uses_inventory ? CommodityCycle::STATUS_AUDITOR_VERIFIED : CommodityCycle::STATUS_STORE_APPROVED), 400);
 
         $this->cycle->update([
             'status' => CommodityCycle::STATUS_CHAIRMAN_AUTHORIZED,
@@ -378,6 +565,14 @@ class CycleShow extends Component
      */
     protected function availableStock(CommodityRequest $request): array
     {
+        if ($this->cycle->uses_inventory) {
+            return $request->lines
+                ->mapWithKeys(fn ($line) => [$line->id => $line->commodity_item_id
+                    ? max(0, CommodityStockMovement::balance($this->cycle->id, (int) $line->commodity_item_id, (string) $line->unit_basis))
+                    : 0.0])
+                ->all();
+        }
+
         $stock = $this->cycle->prices()->get()->keyBy('commodity_item_id');
 
         return $request->lines
@@ -518,6 +713,7 @@ class CycleShow extends Component
             'demand' => $this->cycle->demandSummary(),
             'requests' => $this->cycle->requests()->with(['member', 'loan', 'lines'])->get(),
             'cycleItems' => $this->cycle->prices()->with(['commodityItem', 'revisedBy'])->get(),
+            'storeSkus' => $this->cycle->isPricingOpen() ? $this->catalogueSkus() : collect(),
             'releaseRequest' => $releaseRequest,
             'releasePreview' => $releasePreview,
             'releaseAvailable' => $releaseRequest ? $this->availableStock($releaseRequest) : [],

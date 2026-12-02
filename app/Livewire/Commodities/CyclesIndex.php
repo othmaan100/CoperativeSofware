@@ -16,14 +16,18 @@ class CyclesIndex extends Component
 
     public string $request_deadline = '';
 
+    public string $tenure_months = '3';
+
+    public string $moratorium_months = '1';
+
     public function mount(): void
     {
-        abort_unless(Auth::user()->canAny(['manage_commodity_cycles', 'price_commodity_cycle', 'verify_commodity_cycle', 'approve_commodity_cycle', 'authorize_commodity_cycle', 'release_commodity_goods']), 403);
+        abort_unless(Auth::user()->canAny(['manage_commodity_cycles', 'price_commodity_cycle', 'view_commodity_inventory', 'verify_commodity_cycle', 'approve_commodity_cycle', 'authorize_commodity_cycle', 'release_commodity_goods']), 403);
     }
 
     public function openCreate(): void
     {
-        $this->reset(['name', 'request_deadline']);
+        $this->reset(['name', 'request_deadline', 'tenure_months', 'moratorium_months']);
         $this->request_deadline = now()->addWeeks(2)->toDateString();
         $this->showForm = true;
     }
@@ -40,12 +44,17 @@ class CyclesIndex extends Component
         $validated = $this->validate([
             'name' => ['required', 'string', 'max:255'],
             'request_deadline' => ['required', 'date', 'after_or_equal:today'],
+            'tenure_months' => ['required', 'integer', 'min:1', 'max:60'],
+            'moratorium_months' => ['required', 'integer', 'min:0', 'max:12'],
         ]);
 
         $cycle = CommodityCycle::create([
             'name' => $validated['name'],
             'request_deadline' => $validated['request_deadline'],
             'status' => CommodityCycle::STATUS_OPEN,
+            'uses_inventory' => true,
+            'tenure_months' => (int) $validated['tenure_months'],
+            'moratorium_months' => (int) $validated['moratorium_months'],
             'opened_by' => Auth::id(),
         ]);
 

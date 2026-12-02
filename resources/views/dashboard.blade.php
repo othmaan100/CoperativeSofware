@@ -211,7 +211,14 @@
                     @canany(['manage_commodity_cycles', 'price_commodity_cycle', 'verify_commodity_cycle', 'approve_commodity_cycle', 'authorize_commodity_cycle', 'release_commodity_goods'])
                         <a href="{{ route('commodities.cycles.index') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
                             <h4 class="font-medium text-slate-900 dark:text-white">Commodity Cycles</h4>
-                            <p class="text-sm text-gray-500">Open cycles, price demand, and release goods to members.</p>
+                            <p class="text-sm text-gray-500">Open cycles, price items, and release goods to members.</p>
+                        </a>
+                    @endcanany
+
+                    @canany(['manage_commodity_inventory', 'view_commodity_inventory'])
+                        <a href="{{ route('commodities.inventory') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
+                            <h4 class="font-medium text-slate-900 dark:text-white">Commodity Inventory</h4>
+                            <p class="text-sm text-gray-500">Goods received, damaged, released and carried over — stock on hand per cycle.</p>
                         </a>
                     @endcanany
 

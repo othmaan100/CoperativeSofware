@@ -26,6 +26,7 @@ class CommodityCycle extends Model
         'name',
         'request_deadline',
         'status',
+        'uses_inventory',
         'tenure_months',
         'moratorium_months',
         'markup_admin_pct',
@@ -43,6 +44,7 @@ class CommodityCycle extends Model
 
     protected $casts = [
         'request_deadline' => 'date',
+        'uses_inventory' => 'boolean',
         'markup_admin_pct' => 'decimal:2',
         'markup_profit_pct' => 'decimal:2',
         'priced_at' => 'datetime',
@@ -66,6 +68,57 @@ class CommodityCycle extends Model
         return $this->belongsTo(User::class, 'opened_by');
     }
 
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(CommodityStockMovement::class);
+    }
+
+    /** Prices are set while open, and only then can members see totals. */
+    public function isPricingOpen(): bool
+    {
+        return $this->uses_inventory && $this->status === self::STATUS_OPEN;
+    }
+
+    /**
+     * The price row for an item in a unit — an exact unit match, or an old
+     * row priced for the item whatever its unit.
+     */
+    public function priceFor(?int $itemId, ?string $unit): ?CommodityCyclePrice
+    {
+        if (! $itemId) {
+            return null;
+        }
+
+        $prices = $this->relationLoaded('prices') ? $this->prices : $this->prices()->get();
+
+        return $prices->first(fn ($p) => (int) $p->commodity_item_id === $itemId && $p->unit !== null && $p->unit === $unit)
+            ?? $prices->first(fn ($p) => (int) $p->commodity_item_id === $itemId && $p->unit === null);
+    }
+
+    /** Stable key for a demand row, usable as a Livewire array key. */
+    public static function demandKey(?int $itemId, ?string $customText, ?string $unit): string
+    {
+        return 'd'.substr(md5(($itemId ? "item:{$itemId}" : 'custom:'.strtolower(trim((string) $customText))).'|'.strtolower(trim((string) $unit))), 0, 12);
+    }
+
+    /**
+     * Cost of a request's lines for a member: subtotal of priced lines, the
+     * cycle's markup on it, total and monthly deduction.
+     */
+    public function quote(float $subtotal): object
+    {
+        $subtotal = round($subtotal, 2);
+        $markup = round($subtotal * $this->markupPctTotal() / 100, 2);
+        $total = round($subtotal + $markup, 2);
+
+        return (object) [
+            'subtotal' => $subtotal,
+            'markup' => $markup,
+            'total' => $total,
+            'installment' => $this->tenure_months ? round($total / (int) $this->tenure_months, 2) : null,
+        ];
+    }
+
     public function isRequestWindowOpen(): bool
     {
         return $this->status === self::STATUS_OPEN && now()->toDateString() <= $this->request_deadline->toDateString();
@@ -80,10 +133,11 @@ class CommodityCycle extends Model
      * Set the unit price on every request line for this item, then refresh
      * each affected member's subtotal, markup, total and installment.
      */
-    public function applyItemPrice(int $commodityItemId, float $price): void
+    public function applyItemPrice(int $commodityItemId, float $price, ?string $unit = null): void
     {
         CommodityRequestLine::query()
             ->where('commodity_item_id', $commodityItemId)
+            ->when($unit !== null, fn ($q) => $q->where('unit_basis', $unit))
             ->whereHas('request', fn ($q) => $q->where('commodity_cycle_id', $this->id))
             ->get()
             ->each(fn (CommodityRequestLine $line) => $line->update([
@@ -119,15 +173,19 @@ class CommodityCycle extends Model
             ->whereHas('request', fn ($q) => $q->where('commodity_cycle_id', $this->id)->where('status', '!=', 'cancelled'))
             ->with('commodityItem')
             ->get()
-            ->groupBy(fn (CommodityRequestLine $line) => $line->commodity_item_id ? 'item-'.$line->commodity_item_id : 'custom-'.strtolower($line->custom_item_text))
-            ->map(function ($lines) {
+            ->groupBy(fn (CommodityRequestLine $line) => self::demandKey($line->commodity_item_id, $line->custom_item_text, $line->unit_basis))
+            ->map(function ($lines, $key) {
                 $first = $lines->first();
 
                 return (object) [
+                    'key' => $key,
                     'commodity_item_id' => $first->commodity_item_id,
                     'commodity_item' => $first->commodityItem,
                     'custom_item_text' => $first->custom_item_text,
-                    'label' => $first->commodityItem?->label() ?? $first->custom_item_text.' (custom)',
+                    'label' => $first->commodityItem
+                        ? CommodityItem::skuLabel($first->commodityItem, $first->unit_basis)
+                        : $first->custom_item_text.' — '.$first->unit_basis.' (custom)',
+                    'price' => $this->priceFor($first->commodity_item_id, $first->unit_basis),
                     'total_quantity' => $lines->sum('quantity'),
                     'unit_basis' => $first->unit_basis,
                     'request_count' => $lines->pluck('commodity_request_id')->unique()->count(),

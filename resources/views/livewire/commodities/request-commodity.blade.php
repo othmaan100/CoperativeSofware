@@ -14,20 +14,31 @@
                     <h3 class="font-semibold">{{ $this->openCycle->name }}</h3>
                     <p class="text-xs text-gray-500">Requests close {{ $this->openCycle->request_deadline->format('d M Y') }}</p>
                 </div>
-                <p class="text-xs text-gray-500">Prices are fixed by the Secretary after the committee sources current market rates — you won't see prices until then. You can edit or withdraw this request any time before requests close.</p>
+                <p class="text-xs text-gray-500">
+                    Pick the items you need — prices are fixed by the Store Officer for this cycle, and your total, interest and
+                    monthly deduction are worked out below as you go. Need something not listed? Choose <strong>Other (not listed)</strong>;
+                    it is priced after requests close. You can edit or withdraw this request any time before requests close.
+                </p>
+
+                @if ($this->pricedItems->isEmpty())
+                    <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">
+                        The Store Officer has not priced any items for this cycle yet. You can still ask for items under "Other", or check back shortly.
+                    </div>
+                @endif
 
                 <x-input-error :messages="$errors->get('lines')" class="mt-1" />
 
                 <div class="space-y-3">
                     @foreach ($lines as $i => $line)
+                        @php $linePrice = $line['price_id'] !== '' ? $this->pricedItems->get((int) $line['price_id']) : null; @endphp
                         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start border-b border-gray-100 dark:border-gray-700 pb-3" wire:key="line-{{ $line['key'] ?? $i }}">
                             <div class="sm:col-span-5">
                                 <div class="relative"
                                      x-data="{
                                         open: false,
                                         search: '',
-                                        items: @js($this->catalogue->map(fn ($catalogueItem) => ['id' => (string) $catalogueItem->id, 'label' => $catalogueItem->label()])->values()),
-                                        selectedLabel: @js($line['commodity_item_id'] !== '' ? (optional($this->catalogue->firstWhere('id', (int) $line['commodity_item_id']))->label() ?? '') : ''),
+                                        items: @js($this->pricedItems->map(fn ($price) => ['id' => (string) $price->id, 'label' => $price->label().' — ₦'.number_format((float) $price->unit_price, 2)])->values()),
+                                        selectedLabel: @js($linePrice ? $linePrice->label().' — ₦'.number_format((float) $linePrice->unit_price, 2) : ''),
                                         get filtered() {
                                             if (this.search.trim() === '') return this.items;
                                             const q = this.search.toLowerCase();
@@ -37,7 +48,7 @@
                                             this.selectedLabel = option ? option.label : '';
                                             this.search = '';
                                             this.open = false;
-                                            $wire.set('lines.{{ $i }}.commodity_item_id', option ? option.id : '', true);
+                                            $wire.set('lines.{{ $i }}.price_id', option ? option.id : '', true);
                                         }
                                      }"
                                      x-on:click.outside="open = false"
@@ -52,35 +63,35 @@
                                         <input type="text" x-model="search" x-ref="itemSearch{{ $i }}" placeholder="Type to search items..."
                                                class="block w-full text-sm border-0 border-b border-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 rounded-t-md focus:ring-0" />
                                         <div class="max-h-60 overflow-y-auto">
-                                            <div class="px-3 py-2 text-sm cursor-pointer hover:bg-emerald-50 dark:hover:bg-gray-700" x-on:click="choose(null)">Other (not listed)</div>
                                             <template x-for="option in filtered" :key="option.id">
                                                 <div class="px-3 py-2 text-sm cursor-pointer hover:bg-emerald-50 dark:hover:bg-gray-700" x-text="option.label" x-on:click="choose(option)"></div>
                                             </template>
-                                            <div x-show="filtered.length === 0" class="px-3 py-2 text-sm text-gray-500">No items match your search.</div>
+                                            <div x-show="filtered.length === 0" class="px-3 py-2 text-sm text-gray-500">No priced items match your search.</div>
+                                            <div class="px-3 py-2 text-sm cursor-pointer border-t border-gray-100 dark:border-gray-700 hover:bg-emerald-50 dark:hover:bg-gray-700" x-on:click="choose(null)">Other (not listed)</div>
                                         </div>
                                     </div>
                                 </div>
-                                @if ($line['commodity_item_id'] === '')
-                                    <input type="text" wire:model="lines.{{ $i }}.custom_item_text" placeholder="Describe the item" class="mt-1 block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
+                                <x-input-error :messages="$errors->get('lines.'.$i.'.price_id')" class="mt-1" />
+                                @if (! $linePrice)
+                                    <input type="text" wire:model.live.debounce.500ms="lines.{{ $i }}.custom_item_text" placeholder="Describe the item" class="mt-1 block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
+                                    <x-input-error :messages="$errors->get('lines.'.$i.'.custom_item_text')" class="mt-1" />
                                 @endif
                             </div>
                             <div class="sm:col-span-2">
-                                <input type="number" step="0.01" wire:model="lines.{{ $i }}.quantity" placeholder="Qty" class="block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
+                                <input type="number" step="0.01" min="0" wire:model.live.debounce.400ms="lines.{{ $i }}.quantity" placeholder="Qty" class="block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
                                 <x-input-error :messages="$errors->get('lines.'.$i.'.quantity')" class="mt-1" />
                             </div>
                             <div class="sm:col-span-4">
-                                @php $selectedItem = $line['commodity_item_id'] !== '' ? $this->catalogue->firstWhere('id', (int) $line['commodity_item_id']) : null; @endphp
-                                @if ($selectedItem?->hasUnitOptions())
-                                    <select wire:model="lines.{{ $i }}.unit_basis" class="block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm">
-                                        <option value="">Select unit...</option>
-                                        @foreach ($selectedItem->unit_options as $option)
-                                            <option value="{{ $option }}">{{ $option }}</option>
-                                        @endforeach
-                                    </select>
+                                @if ($linePrice)
+                                    <p class="text-sm py-2 flex justify-between gap-2">
+                                        <span class="text-gray-500">{{ $linePrice->unit }} @ ₦{{ number_format((float) $linePrice->unit_price, 2) }}</span>
+                                        <span class="font-semibold">₦{{ number_format($quote->lineAmounts[$i] ?? 0, 2) }}</span>
+                                    </p>
                                 @else
-                                    <input type="text" wire:model="lines.{{ $i }}.unit_basis" placeholder="e.g. carton, half bag, 2 litres" class="block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
+                                    <input type="text" wire:model="lines.{{ $i }}.unit_basis" placeholder="Unit, e.g. carton, half bag, 2 litres" class="block w-full text-sm border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" />
+                                    <x-input-error :messages="$errors->get('lines.'.$i.'.unit_basis')" class="mt-1" />
+                                    <p class="text-xs text-gray-500 mt-1">Price to be confirmed after requests close.</p>
                                 @endif
-                                <x-input-error :messages="$errors->get('lines.'.$i.'.unit_basis')" class="mt-1" />
                             </div>
                             <div class="sm:col-span-1 text-right">
                                 <button type="button" wire:click="removeLine({{ $i }})" class="text-red-600 text-sm hover:underline">Remove</button>
@@ -90,6 +101,27 @@
                 </div>
 
                 <x-secondary-button type="button" wire:click="addLine">Add Another Item</x-secondary-button>
+
+                @if ($quote)
+                    <div class="bg-emerald-50 dark:bg-gray-700/50 border border-emerald-200 dark:border-gray-600 rounded-md p-4">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                            <div><p class="text-gray-500">Total Amount</p><p class="font-semibold text-lg">₦{{ number_format($quote->subtotal, 2) }}</p></div>
+                            <div><p class="text-gray-500">Interest ({{ $quote->markupPct + 0 }}%)</p><p class="font-semibold text-lg">₦{{ number_format($quote->markup, 2) }}</p></div>
+                            <div><p class="text-gray-500">Total Payable</p><p class="font-semibold text-lg text-emerald-800 dark:text-emerald-400">₦{{ number_format($quote->total, 2) }}</p></div>
+                            <div>
+                                <p class="text-gray-500">Monthly Deduction</p>
+                                <p class="font-semibold text-lg">{{ $quote->installment !== null ? '₦'.number_format($quote->installment, 2) : '—' }}</p>
+                                @if ($quote->tenure)
+                                    <p class="text-xs text-gray-500">for {{ $quote->tenure }} months{{ $quote->moratorium ? ', starting '.$quote->moratorium.' month(s) after release' : '' }}</p>
+                                @endif
+                            </div>
+                        </div>
+                        @if ($quote->unpricedLines)
+                            <p class="text-xs text-amber-700 mt-3">{{ $quote->unpricedLines }} "Other" item(s) are not included yet — they will be added to your total once priced after requests close.</p>
+                        @endif
+                        <p class="text-xs text-gray-500 mt-2">You are only charged for what is actually released to you from the store.</p>
+                    </div>
+                @endif
 
                 <div class="border-t border-gray-100 dark:border-gray-700 pt-4">
                     <label class="flex items-start gap-2 text-sm">
@@ -117,7 +149,7 @@
                 <h3 class="font-semibold mb-1">Your Request — {{ $latest->cycle->name }}</h3>
                 <p class="text-sm text-gray-500 mb-4">Status: {{ ucwords(str_replace('_', ' ', $latest->status)) }}
                     @if ($latest->status === 'submitted' && ! $latest->cycle->isRequestWindowOpen())
-                        &mdash; the request window has closed; your final prices and totals will appear here once the Secretary finalizes pricing.
+                        &mdash; the request window has closed; any "Other" items will be priced and your final totals confirmed after the Auditor checks the prices.
                     @endif
                 </p>
 

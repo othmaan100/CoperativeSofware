@@ -207,6 +207,7 @@ Route::middleware('auth')->group(function () {
     Route::get('commodities/catalogue', CatalogueManager::class)->name('commodities.catalogue');
     Route::get('commodities/cycles', CyclesIndex::class)->name('commodities.cycles.index');
     Route::get('commodities/cycles/{cycle}', CycleShow::class)->name('commodities.cycles.show');
+    Route::get('commodities/inventory', \App\Livewire\Commodities\Inventory::class)->name('commodities.inventory');
 });
 
 require __DIR__.'/auth.php';

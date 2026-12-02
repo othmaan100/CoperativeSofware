@@ -90,6 +90,8 @@ class RolesAndPermissionsSeeder extends Seeder
             'approve_commodity_cycle',
             'authorize_commodity_cycle',
             'release_commodity_goods',
+            'manage_commodity_inventory',
+            'view_commodity_inventory',
 
             // System — activity log
             'view_activity_log',
@@ -212,6 +214,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'set_loan_interest_rates',
                 'view_loan_reports',
                 'authorize_commodity_cycle',
+                'view_commodity_inventory',
                 'view_registration_fee_reports',
                 'manage_registration_fee_settings',
                 'chairman_authorize_share_withdrawal',
@@ -236,7 +239,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'export_reports',
                 'manage_commodity_catalogue',
                 'manage_commodity_cycles',
-                'price_commodity_cycle',
+                'view_commodity_inventory',
                 'manage_member_documents',
                 'manage_announcements',
                 'raise_complaint_on_behalf',
@@ -271,6 +274,10 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_all_members',
                 'approve_commodity_cycle',
                 'release_commodity_goods',
+                'price_commodity_cycle',
+                'manage_commodity_catalogue',
+                'manage_commodity_inventory',
+                'view_commodity_inventory',
             ],
             'super_admin' => $permissions,
         ];
