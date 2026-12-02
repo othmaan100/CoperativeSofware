@@ -715,6 +715,8 @@ class CommodityLoanTest extends TestCase
         Livewire::actingAs($storeOfficer)->test(\App\Livewire\Commodities\Inventory::class)
             ->assertSet('cycleId', $cycle->id)
             ->call('openForm', 'received')
+            ->assertSee('Search and choose an item...')
+            ->assertSee('BUA Sugar')
             ->set('sku', $this->sku($sugar, '50Kg Bag'))
             ->set('quantity', '2')
             ->set('unit_cost', '55000')
@@ -784,7 +786,11 @@ class CommodityLoanTest extends TestCase
         $this->assertEquals(3, \App\Models\CommodityStockMovement::balance($cycle->id, $sugar->id, '50Kg Bag'));
 
         Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->assertSee('Staff No.')
+            ->assertSeeInOrder([$first->member->full_name, 'FCET-9101'])
+            ->assertSee('FCET-9102')
             ->call('openRelease', $first->id)
+            ->assertSee('(Staff No. FCET-9101)')
             ->call('confirmRelease')
             ->assertHasNoErrors();
         $this->assertEquals(3, (float) $first->lines()->first()->quantity_released);
@@ -914,9 +920,9 @@ class CommodityLoanTest extends TestCase
             ->call('finalizePricing')
             ->assertHasNoErrors();
 
+        // Subtotal, then interest, then total repayable, then monthly installment.
         Livewire::actingAs($member->user)->test(RequestCommodity::class)
-            ->assertSee('66,000', false)
-            ->assertSee('33,000', false);
+            ->assertSeeInOrder(['Subtotal', '₦60,000.00', 'Interest (10%)', '₦6,000.00', 'Total Repayable', '₦66,000.00', 'Monthly Installment', '₦33,000.00'], false);
     }
 
     public function test_item_units_show_in_the_member_dropdown_with_their_prices(): void

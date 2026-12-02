@@ -195,13 +195,17 @@
                 @if ($latest->status === 'not_supplied')
                     <p class="text-sm text-red-700">None of your requested items were in stock, so nothing was released and you have no loan from this cycle.</p>
                 @elseif ($latest->total_repayable !== null)
-                    <div class="grid grid-cols-3 gap-4 text-sm border-t pt-4">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm border-t pt-4">
                         <div>
                             <p class="text-gray-500">{{ $released ? 'Value Released' : 'Subtotal' }}</p>
                             <p class="font-semibold">₦{{ number_format((float) $latest->commodity_subtotal, 2) }}</p>
                             @if ($released && abs($latest->requestedSubtotal() - (float) $latest->commodity_subtotal) > 0.001)
                                 <p class="text-xs text-gray-500">of ₦{{ number_format($latest->requestedSubtotal(), 2) }} requested</p>
                             @endif
+                        </div>
+                        <div>
+                            <p class="text-gray-500">Interest ({{ $latest->cycle->markupPctTotal() + 0 }}%)</p>
+                            <p class="font-semibold">₦{{ number_format((float) $latest->markup_amount, 2) }}</p>
                         </div>
                         <div><p class="text-gray-500">Total Repayable</p><p class="font-semibold">₦{{ number_format((float) $latest->total_repayable, 2) }}</p></div>
                         <div><p class="text-gray-500">Monthly Installment</p><p class="font-semibold">₦{{ number_format((float) $latest->monthly_installment, 2) }}</p></div>

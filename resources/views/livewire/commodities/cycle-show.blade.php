@@ -453,6 +453,7 @@
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
                         <th class="px-4 py-3">Member</th>
+                        <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3 text-right">Subtotal</th>
                         <th class="px-4 py-3 text-right">Total Repayable</th>
                         <th class="px-4 py-3 text-right">Installment</th>
@@ -464,6 +465,7 @@
                     @forelse ($requests as $request)
                         <tr wire:key="req-{{ $request->id }}">
                             <td class="px-4 py-3">{{ $request->member->full_name }}</td>
+                            <td class="px-4 py-3 font-mono whitespace-nowrap">{{ $request->member->staff_id }}</td>
                             <td class="px-4 py-3 text-right">
                                 {{ $request->commodity_subtotal !== null ? '₦'.number_format((float) $request->commodity_subtotal, 2) : '—' }}
                                 @if (in_array($request->status, ['active', 'not_supplied']) && abs($request->requestedSubtotal() - (float) $request->commodity_subtotal) > 0.001)
@@ -493,7 +495,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No requests submitted.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No requests submitted.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -503,7 +505,7 @@
     @if ($releaseRequest)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-3xl w-full p-6 max-h-[90vh] overflow-y-auto">
-                <h3 class="font-semibold text-lg">Release Goods — {{ $releaseRequest->member->full_name }}</h3>
+                <h3 class="font-semibold text-lg">Release Goods — {{ $releaseRequest->member->full_name }} <span class="text-sm font-normal text-gray-500">(Staff No. {{ $releaseRequest->member->staff_id }})</span></h3>
                 <p class="text-xs text-gray-500 mb-4">
                     Hand over only items that are available, undamaged and in good condition. Enter the quantity you are
                     releasing; if it is less than requested, say why. Only items released are charged to the member's loan.

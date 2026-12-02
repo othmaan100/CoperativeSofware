@@ -168,14 +168,66 @@
                 <p class="text-xs text-gray-500 mb-4">{{ $hints[$mode] }} Cycle: {{ $cycle->name }}.</p>
 
                 <div class="space-y-4">
-                    <div>
-                        <x-input-label for="sku" value="Item" />
-                        <select id="sku" wire:model="sku" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm text-sm">
-                            <option value="">Choose item...</option>
-                            @foreach ($skus as $key => $option)
-                                <option value="{{ $key }}">{{ $option->label }}</option>
-                            @endforeach
-                        </select>
+                    @php
+                        $onHandByKey = $status->pluck('on_hand', 'key');
+                        $itemOptions = $skus->map(fn ($option, $key) => [
+                            'id' => $key,
+                            'label' => $option->label,
+                            'stock' => (float) ($onHandByKey[$key] ?? 0),
+                        ])->values();
+                    @endphp
+                    {{-- Searchable item picker: type to filter, ↑/↓ to move, Enter to choose, Esc to close. --}}
+                    <div x-data="{
+                            open: false,
+                            search: '',
+                            active: 0,
+                            items: @js($itemOptions),
+                            selected: $wire.entangle('sku'),
+                            get filtered() {
+                                const terms = this.search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+                                return terms.length ? this.items.filter(i => terms.every(t => i.label.toLowerCase().includes(t))) : this.items;
+                            },
+                            get selectedLabel() { return this.items.find(i => i.id === this.selected)?.label ?? ''; },
+                            toggle() {
+                                this.open = ! this.open;
+                                if (this.open) { this.search = ''; this.active = 0; this.$nextTick(() => this.$refs.search.focus()); }
+                            },
+                            choose(item) { this.selected = item.id; this.open = false; this.$refs.button.focus(); },
+                            moveActive(step) {
+                                const max = this.filtered.length - 1;
+                                this.active = Math.max(0, Math.min(max, this.active + step));
+                                this.$nextTick(() => this.$refs.list.querySelector('[data-active=true]')?.scrollIntoView({ block: 'nearest' }));
+                            },
+                         }"
+                         x-on:click.outside="open = false"
+                         x-on:keydown.escape.stop="open = false"
+                         class="relative">
+                        <x-input-label value="Item" />
+                        <button type="button" x-ref="button" x-on:click="toggle()"
+                                class="mt-1 flex items-center justify-between w-full text-sm text-left border border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm px-3 py-2 bg-white">
+                            <span x-text="selectedLabel || 'Search and choose an item...'" :class="{ 'text-gray-400': ! selectedLabel }"></span>
+                            <svg class="w-4 h-4 text-gray-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                        </button>
+                        <div x-show="open" x-transition.opacity class="absolute z-20 mt-1 w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-lg" style="display: none;">
+                            <input type="text" x-ref="search" x-model="search" x-on:input="active = 0"
+                                   x-on:keydown.arrow-down.prevent="moveActive(1)"
+                                   x-on:keydown.arrow-up.prevent="moveActive(-1)"
+                                   x-on:keydown.enter.prevent="filtered[active] && choose(filtered[active])"
+                                   placeholder="Type to search — e.g. rice, kings oil, carton"
+                                   class="block w-full text-sm border-0 border-b border-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 rounded-t-md focus:ring-0">
+                            <div x-ref="list" class="max-h-60 overflow-y-auto">
+                                <template x-for="(item, index) in filtered" :key="item.id">
+                                    <div x-on:click="choose(item)" x-on:mouseenter="active = index"
+                                         :data-active="index === active"
+                                         :class="index === active ? 'bg-emerald-50 dark:bg-gray-700' : ''"
+                                         class="px-3 py-2 text-sm cursor-pointer flex justify-between gap-3">
+                                        <span x-text="item.label"></span>
+                                        <span class="text-xs text-gray-500 whitespace-nowrap" x-text="item.stock ? item.stock + ' in store' : ''"></span>
+                                    </div>
+                                </template>
+                                <div x-show="filtered.length === 0" class="px-3 py-2 text-sm text-gray-500">No items match your search.</div>
+                            </div>
+                        </div>
                         <x-input-error :messages="$errors->get('sku')" class="mt-1" />
                     </div>
 
