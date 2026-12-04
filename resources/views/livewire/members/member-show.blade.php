@@ -119,6 +119,10 @@
             @endif
         </div>
 
+        @if ($member->membership_no)
+            <livewire:members.contribution-history :member="$member" :key="'member-contributions-'.$member->id" />
+        @endif
+
         <livewire:documents.documents-panel :documentable="$member" :key="'member-docs-'.$member->id" />
 
         {{-- Locked fields (Super Admin only) --}}

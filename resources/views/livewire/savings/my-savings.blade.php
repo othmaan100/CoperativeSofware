@@ -62,6 +62,8 @@
             @endforelse
         </div>
 
+        <livewire:members.contribution-history :member="$member" :key="'my-contributions-'.$member->id" />
+
         @if ($withdrawalRequests->isNotEmpty())
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                 <h3 class="font-semibold mb-3">My Withdrawal Requests</h3>
