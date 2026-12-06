@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Members\ContributionHistory;
+use App\Livewire\Members\MemberShow;
 use App\Livewire\Treasurer\ContributionChangeRequests;
 use App\Livewire\Treasurer\MemberContributions;
 use App\Models\ActivityLog;
@@ -170,5 +171,64 @@ class MemberContributionsTest extends TestCase
         $this->actingAs($member->user)
             ->get(route('dashboard'))
             ->assertDontSee('Member Monthly Contributions');
+    }
+
+    public function test_treasurer_changes_the_contribution_from_the_member_page(): void
+    {
+        Notification::fake();
+        $treasurer = $this->user('treasurer');
+        $member = $this->activeMember();
+        ContributionChangeRequest::create([
+            'member_id' => $member->id,
+            'current_amount' => 10000,
+            'requested_amount' => 20000,
+            'status' => 'pending',
+            'requested_at' => now(),
+        ]);
+
+        Livewire::actingAs($treasurer)
+            ->test(MemberShow::class, ['member' => $member])
+            ->assertSeeHtml('wire:click="openContributionChange"')
+            ->call('openContributionChange')
+            ->assertSet('changingContribution', true)
+            ->assertSet('new_amount', '10000.00')
+            ->assertSee('has a change request awaiting review')
+            ->set('new_amount', '25000')
+            ->call('saveContributionChange')
+            ->assertHasErrors('reason')
+            ->set('reason', 'Letter from member')
+            ->call('saveContributionChange')
+            ->assertHasNoErrors()
+            ->assertSet('changingContribution', false)
+            ->assertSee('Monthly contribution for '.$member->full_name.' changed to ₦25,000.00.');
+
+        $this->assertEquals(25000, (float) $member->fresh()->approved_monthly_contribution);
+        $this->assertSame(0, ContributionChangeRequest::where('member_id', $member->id)->where('status', 'pending')->count());
+        Notification::assertSentTo($member->user, ContributionAmountChangedNotification::class);
+    }
+
+    public function test_the_change_button_is_only_for_the_treasurer_on_active_members(): void
+    {
+        $member = $this->activeMember();
+
+        // Other officials who can view the member don't get the button.
+        Livewire::actingAs($this->user('secretary'))
+            ->test(MemberShow::class, ['member' => $member])
+            ->assertDontSeeHtml('wire:click="openContributionChange"');
+
+        Livewire::actingAs($this->user('secretary'))
+            ->test(MemberShow::class, ['member' => $member])
+            ->call('openContributionChange')
+            ->assertForbidden();
+
+        // The member sees their own page without it.
+        Livewire::actingAs($member->user)
+            ->test(MemberShow::class, ['member' => $member])
+            ->assertDontSeeHtml('wire:click="openContributionChange"');
+
+        $suspended = $this->activeMember(['status' => 'suspended']);
+        Livewire::actingAs($this->user('treasurer'))
+            ->test(MemberShow::class, ['member' => $suspended])
+            ->assertDontSeeHtml('wire:click="openContributionChange"');
     }
 }

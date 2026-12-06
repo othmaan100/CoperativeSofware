@@ -333,6 +333,67 @@ class Member extends Model
         ]);
     }
 
+    /**
+     * The Treasurer changes this member's monthly contribution directly. The
+     * change is kept as an approved change record (so it shows in the
+     * contribution history), any request the member is still waiting on is
+     * closed as replaced, and the member is notified. Callers validate the
+     * amount and reason first.
+     */
+    public function changeMonthlyContributionByTreasurer(float $to, string $reason, int $changedBy): ContributionChangeRequest
+    {
+        $from = (float) $this->approved_monthly_contribution;
+        $to = round($to, 2);
+
+        $change = DB::transaction(function () use ($from, $to, $reason, $changedBy) {
+            $superseded = $this->contributionChangeRequests()->where('status', 'pending')->get();
+            foreach ($superseded as $pending) {
+                $pending->update([
+                    'status' => 'rejected',
+                    'reviewed_by' => $changedBy,
+                    'reviewed_at' => now(),
+                    'review_note' => 'Replaced by the Treasurer\'s change to ₦'.number_format($to, 2).'.',
+                ]);
+            }
+
+            $change = ContributionChangeRequest::create([
+                'member_id' => $this->id,
+                'current_amount' => $from,
+                'requested_amount' => $to,
+                'approved_amount' => $to,
+                'reason' => null,
+                'status' => 'approved',
+                'reviewed_by' => $changedBy,
+                'reviewed_at' => now(),
+                'review_note' => $reason,
+                'requested_at' => now(),
+            ]);
+
+            $this->update(['approved_monthly_contribution' => $to]);
+
+            $this->logEvent('contribution_changed_by_treasurer', [
+                'change_request_id' => $change->id,
+                'from' => $from,
+                'to' => $to,
+                'reason' => $reason,
+                'superseded_request_ids' => $superseded->pluck('id')->all(),
+            ], $changedBy);
+
+            return $change;
+        });
+
+        ActivityLog::record(
+            action: 'member.contribution_changed',
+            description: "Changed monthly contribution for {$this->full_name} ({$this->staff_id}) from ₦".number_format($from, 2).' to ₦'.number_format($to, 2).'.',
+            subject: $this,
+            properties: ['from' => $from, 'to' => $to, 'reason' => $reason],
+        );
+
+        $this->user?->notify(new \App\Notifications\ContributionAmountChangedNotification($from, $to, $reason));
+
+        return $change;
+    }
+
     public function logEvent(string $type, array $payload = [], ?int $causedBy = null): void
     {
         $this->events()->create([

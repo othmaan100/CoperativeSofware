@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Members;
 
+use App\Livewire\Concerns\ChangesMonthlyContribution;
 use App\Models\ActivityLog;
 use App\Models\Member;
 use Illuminate\Support\Facades\Auth;
@@ -10,6 +11,10 @@ use Livewire\Component;
 
 class MemberShow extends Component
 {
+    use ChangesMonthlyContribution;
+
+    public bool $changingContribution = false;
+
     public Member $member;
 
     public string $action_reason = '';
@@ -55,6 +60,27 @@ class MemberShow extends Component
     {
         abort_unless(Auth::user()->can('manage_member_status'), 403);
         abort_if($this->member->user_id === Auth::id(), 403, 'You cannot change the status of your own membership.');
+    }
+
+    public function openContributionChange(): void
+    {
+        $this->startContributionChange($this->member);
+        $this->changingContribution = true;
+    }
+
+    public function closeContributionChange(): void
+    {
+        $this->changingContribution = false;
+        $this->reset(['new_amount', 'reason']);
+        $this->resetErrorBag();
+    }
+
+    public function saveContributionChange(): void
+    {
+        if ($this->applyContributionChange($this->member)) {
+            $this->member->refresh();
+            $this->closeContributionChange();
+        }
     }
 
     public function confirmAction(string $action): void
@@ -208,6 +234,12 @@ class MemberShow extends Component
             'welfareClaims' => fn ($query) => $query->latest(),
         ]);
 
-        return view('livewire.members.member-show');
+        return view('livewire.members.member-show', [
+            'canChangeContribution' => $this->canChangeContribution($this->member),
+            'minimumContribution' => $this->minimumMonthlyContribution(),
+            'pendingContributionRequests' => $this->changingContribution
+                ? $this->member->contributionChangeRequests()->where('status', 'pending')->count()
+                : 0,
+        ]);
     }
 }

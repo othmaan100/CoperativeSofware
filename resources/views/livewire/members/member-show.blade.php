@@ -31,7 +31,15 @@
                     <div><dt class="text-gray-500">Phone</dt><dd class="font-medium">{{ $member->phone_1 }}</dd></div>
                     <div><dt class="text-gray-500">Email</dt><dd class="font-medium">{{ $member->email ?? '—' }}</dd></div>
                     <div><dt class="text-gray-500">Preferred Contribution</dt><dd class="font-medium">₦{{ number_format((float) $member->preferred_monthly_contribution, 2) }}</dd></div>
-                    <div><dt class="text-gray-500">Approved Contribution</dt><dd class="font-medium">₦{{ number_format((float) $member->approved_monthly_contribution, 2) }}</dd></div>
+                    <div>
+                        <dt class="text-gray-500">Approved Contribution</dt>
+                        <dd class="font-medium">
+                            ₦{{ number_format((float) $member->approved_monthly_contribution, 2) }}
+                            @if ($canChangeContribution)
+                                <button type="button" wire:click="openContributionChange" class="ml-2 text-xs text-emerald-600 hover:underline">Change</button>
+                            @endif
+                        </dd>
+                    </div>
                     <div><dt class="text-gray-500">Application Fee</dt><dd class="font-medium">{{ $member->application_fee_paid ? 'Paid on '.$member->application_fee_paid_at?->format('d M Y').' ('.str_replace('_', ' ', $member->application_fee_source ?? 'unknown').')' : 'Unpaid' }}</dd></div>
                     @if ($member->nextOfKin->first())
                         <div><dt class="text-gray-500">Next of Kin</dt><dd class="font-medium">{{ $member->nextOfKin->first()->name }} ({{ $member->nextOfKin->first()->relationship }})</dd></div>
@@ -120,7 +128,7 @@
         </div>
 
         @if ($member->membership_no)
-            <livewire:members.contribution-history :member="$member" :key="'member-contributions-'.$member->id" />
+            <livewire:members.contribution-history :member="$member" :key="'member-contributions-'.$member->id.'-'.$member->approved_monthly_contribution" />
         @endif
 
         <livewire:documents.documents-panel :documentable="$member" :key="'member-docs-'.$member->id" />
@@ -343,4 +351,40 @@
             </ol>
         </div>
     </div>
+    @if ($changingContribution && $canChangeContribution)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full p-6">
+                <h3 class="font-semibold text-lg mb-1">Change Monthly Contribution</h3>
+                <p class="text-sm text-gray-500 mb-4">
+                    {{ $member->full_name }} <span class="font-mono">(Staff No. {{ $member->staff_id }})</span>
+                    <span class="block">Current: <strong>₦{{ number_format((float) $member->approved_monthly_contribution, 2) }}</strong></span>
+                </p>
+
+                @if ($pendingContributionRequests > 0)
+                    <div class="bg-amber-100 text-amber-800 rounded-md px-3 py-2 text-xs mb-4">
+                        This member has a change request awaiting review. Saving here settles it: the request is closed as replaced by this change.
+                    </div>
+                @endif
+
+                <div class="space-y-4">
+                    <div>
+                        <x-input-label for="new_amount" value="New Monthly Contribution (₦)" />
+                        <x-text-input id="new_amount" wire:model="new_amount" type="number" step="0.01" min="{{ $minimumContribution }}" class="mt-1 block w-full" />
+                        <p class="text-xs text-gray-500 mt-1">Minimum: ₦{{ number_format($minimumContribution, 2) }}. Applies from the next contribution schedule.</p>
+                        <x-input-error :messages="$errors->get('new_amount')" class="mt-1" />
+                    </div>
+                    <div>
+                        <x-input-label for="reason" value="Reason (the member will see this)" />
+                        <textarea id="reason" wire:model="reason" rows="2" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm" placeholder="e.g. Member's written request dated 2 Dec 2026"></textarea>
+                        <x-input-error :messages="$errors->get('reason')" class="mt-1" />
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <x-secondary-button wire:click="closeContributionChange">Cancel</x-secondary-button>
+                    <x-primary-button wire:click="saveContributionChange" wire:loading.attr="disabled">Save Change</x-primary-button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
