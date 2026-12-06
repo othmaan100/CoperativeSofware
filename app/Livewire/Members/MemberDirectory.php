@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Members;
 
+use App\Livewire\Concerns\ChangesMonthlyContribution;
 use App\Models\Member;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
@@ -12,7 +13,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MemberDirectory extends Component
 {
+    use ChangesMonthlyContribution;
     use WithPagination;
+
+    public ?int $changingId = null;
 
     #[Url]
     public string $search = '';
@@ -26,6 +30,25 @@ class MemberDirectory extends Component
     public function mount(): void
     {
         abort_unless(Auth::user()->can('view_all_members'), 403);
+    }
+
+    public function openContributionChange(int $memberId): void
+    {
+        $this->startContributionChange(Member::findOrFail($memberId));
+        $this->changingId = $memberId;
+    }
+
+    public function closeContributionChange(): void
+    {
+        $this->reset(['changingId', 'new_amount', 'reason']);
+        $this->resetErrorBag();
+    }
+
+    public function saveContributionChange(): void
+    {
+        if ($this->applyContributionChange(Member::findOrFail((int) $this->changingId))) {
+            $this->closeContributionChange();
+        }
     }
 
     public function updatingSearch(): void
@@ -104,6 +127,11 @@ class MemberDirectory extends Component
         return view('livewire.members.member-directory', [
             'members' => $this->filteredQuery()->paginate(15),
             'departments' => Member::query()->whereNotNull('department')->distinct()->orderBy('department')->pluck('department'),
+            'canAdjustContribution' => Auth::user()->can('adjust_contribution'),
+            'changing' => $this->changingId
+                ? Member::withCount(['contributionChangeRequests as pending_requests_count' => fn ($q) => $q->where('status', 'pending')])->find($this->changingId)
+                : null,
+            'minimumContribution' => $this->minimumMonthlyContribution(),
         ]);
     }
 }

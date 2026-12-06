@@ -231,4 +231,37 @@ class MemberContributionsTest extends TestCase
             ->test(MemberShow::class, ['member' => $suspended])
             ->assertDontSeeHtml('wire:click="openContributionChange"');
     }
+
+    public function test_treasurer_changes_the_contribution_from_the_member_directory(): void
+    {
+        Notification::fake();
+        $treasurer = $this->user('treasurer');
+        $member = $this->activeMember(['full_name' => 'Aisha Bello']);
+        $suspended = $this->activeMember(['status' => 'suspended']);
+
+        Livewire::actingAs($treasurer)
+            ->test(\App\Livewire\Members\MemberDirectory::class)
+            ->assertSee('Monthly Contribution')
+            ->assertSee('₦10,000.00')
+            ->assertSeeHtml('wire:click="openContributionChange('.$member->id.')"')
+            ->assertDontSeeHtml('wire:click="openContributionChange('.$suspended->id.')"')
+            ->call('openContributionChange', $member->id)
+            ->assertSee('Change Monthly Contribution')
+            ->set('new_amount', '12500')
+            ->set('reason', 'Payroll adjustment')
+            ->call('saveContributionChange')
+            ->assertHasNoErrors()
+            ->assertSet('changingId', null)
+            ->assertSee('₦12,500.00');
+
+        $this->assertEquals(12500, (float) $member->fresh()->approved_monthly_contribution);
+        Notification::assertSentTo($member->user, ContributionAmountChangedNotification::class);
+
+        // Officials without the permission see the amounts but no Change button.
+        Livewire::actingAs($this->user('secretary'))
+            ->test(\App\Livewire\Members\MemberDirectory::class)
+            ->assertDontSeeHtml('wire:click="openContributionChange(')
+            ->call('openContributionChange', $member->id)
+            ->assertForbidden();
+    }
 }

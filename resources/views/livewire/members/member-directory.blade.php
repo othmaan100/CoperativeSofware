@@ -38,6 +38,7 @@
                         <th class="px-4 py-3">Membership / App No.</th>
                         <th class="px-4 py-3">Department</th>
                         <th class="px-4 py-3">Staff ID</th>
+                        <th class="px-4 py-3 text-right">Monthly Contribution</th>
                         <th class="px-4 py-3">Status</th>
                         <th class="px-4 py-3"></th>
                     </tr>
@@ -49,13 +50,19 @@
                             <td class="px-4 py-3 text-gray-500">{{ $member->membership_no ?? $member->application_no }}</td>
                             <td class="px-4 py-3">{{ $member->department }}</td>
                             <td class="px-4 py-3">{{ $member->staff_id }}</td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
+                                {{ $member->approved_monthly_contribution !== null ? '₦'.number_format((float) $member->approved_monthly_contribution, 2) : '—' }}
+                                @if ($canAdjustContribution && $member->status === 'active')
+                                    <button type="button" wire:click="openContributionChange({{ $member->id }})" class="ml-2 text-xs text-emerald-600 hover:underline">Change</button>
+                                @endif
+                            </td>
                             <td class="px-4 py-3"><x-member-status-badge :status="$member->status" :rejected="(bool) $member->rejected_at" /></td>
                             <td class="px-4 py-3 text-right">
                                 <a href="{{ route('members.show', $member) }}" wire:navigate class="text-emerald-600 hover:underline">View</a>
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No members found.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No members found.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -63,4 +70,8 @@
 
         {{ $members->links() }}
     </div>
+
+    @if ($changing)
+        @include('livewire.partials.contribution-change-modal', ['changeMember' => $changing, 'minimum' => $minimumContribution, 'pendingCount' => $changing->pending_requests_count, 'cancelAction' => 'closeContributionChange', 'saveAction' => 'saveContributionChange'])
+    @endif
 </div>
