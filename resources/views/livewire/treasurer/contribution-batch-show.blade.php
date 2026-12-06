@@ -27,7 +27,7 @@
         @if ($batch->status !== 'posted' && count($batch->flaggedRows()) > 0)
             <form wire:submit="reupload" class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-3">
                 <h3 class="font-semibold">Re-upload Corrected File</h3>
-                <input wire:model="replacementFile" type="file" accept=".csv,text/csv" class="block w-full text-sm" />
+                <input wire:model="replacementFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="block w-full text-sm" />
                 <x-input-error :messages="$errors->get('replacementFile')" class="mt-1" />
                 <x-secondary-button wire:loading.attr="disabled">Replace &amp; Re-validate</x-secondary-button>
             </form>
@@ -37,9 +37,10 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
-                        <th class="px-4 py-3">Staff ID</th>
+                        <th class="px-4 py-3">#</th>
+                        <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3">IPPIS No.</th>
-                        <th class="px-4 py-3">Member</th>
+                        <th class="px-4 py-3">Full Name</th>
                         <th class="px-4 py-3 text-right">Amount</th>
                         <th class="px-4 py-3 text-right">Shares</th>
                         <th class="px-4 py-3">Status</th>
@@ -48,21 +49,35 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($batch->rows ?? [] as $row)
                         <tr>
-                            <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
-                            <td class="px-4 py-3">{{ $row['ippis_number'] ?? '—' }}</td>
-                            <td class="px-4 py-3">{{ $row['member_name'] ?? '—' }}</td>
+                            <td class="px-4 py-3 text-gray-500">{{ $loop->iteration }}</td>
+                            <td class="px-4 py-3 font-mono whitespace-nowrap">{{ $row['staff_id'] }}</td>
+                            <td class="px-4 py-3 font-mono whitespace-nowrap">
+                                {{ $row['ippis_number'] ?? ($row['file_ippis'] ?? '—') }}
+                                @if (! empty($row['file_ippis']) && ! empty($row['ippis_number']) && strcasecmp($row['file_ippis'], $row['ippis_number']) !== 0)
+                                    <span class="block text-xs text-amber-700">File: {{ $row['file_ippis'] }}</span>
+                                @endif
+                            </td>
+                            <td class="px-4 py-3">
+                                {{ $row['member_name'] ?? ($row['file_name'] ?? '—') }}
+                                @if (! empty($row['file_name']) && ! empty($row['member_name']) && strcasecmp(preg_replace('/\W+/', '', $row['file_name']), preg_replace('/\W+/', '', $row['member_name'])) !== 0)
+                                    <span class="block text-xs text-gray-500">On schedule: {{ $row['file_name'] }}</span>
+                                @endif
+                            </td>
                             <td class="px-4 py-3 text-right">{{ $row['amount'] !== null ? '₦'.number_format($row['amount'], 2) : '—' }}</td>
                             <td class="px-4 py-3 text-right">{{ ! empty($row['shares']) ? number_format($row['shares']) : '—' }}</td>
                             <td class="px-4 py-3">
                                 @if ($row['matched'])
                                     <span class="text-green-700">Matched</span>
+                                    @if (! empty($row['note']))
+                                        <span class="block text-xs text-amber-700">{{ $row['note'] }}</span>
+                                    @endif
                                 @else
                                     <span class="text-red-700">{{ $row['error'] }}</span>
                                 @endif
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
                     @endforelse
                 </tbody>
             </table>

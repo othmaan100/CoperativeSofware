@@ -8,7 +8,8 @@
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <h3 class="font-semibold">Upload Monthly Contribution File</h3>
-                    <p class="text-xs text-gray-500">CSV with headers <code>staff_id,amount,shares</code>. The <code>shares</code> column is optional — leave blank or 0 for members not buying shares this period. Unmatched Staff IDs are flagged, not blocking the whole batch. The downloadable template also includes each member's IPPIS Number for your reference — it isn't required in the upload and doesn't affect matching.</p>
+                    <p class="text-xs text-gray-500">Upload the payroll savings schedule as an Excel (.xlsx) or CSV file with the headings <code>S/NO, STAFF NO., IPPIS NO., FULL NAME, STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS</code>. Amounts may include commas (e.g. 30,000.00). Title rows above the headings and the grand-total line at the bottom are ignored. Only the first worksheet is read. Older .xls files must be re-saved as .xlsx.</p>
+                    <p class="text-xs text-gray-500 mt-1">Members are matched by Staff No.; if a Staff No. isn't found, the IPPIS No. is tried. Rows that still don't match, or a member listed twice, are flagged without blocking the rest of the batch. An optional <code>SHARES</code> column records share purchases for the month.</p>
                 </div>
                 <x-secondary-button type="button" wire:click="downloadTemplate" class="shrink-0">
                     Download Template (Active Contributors)
@@ -22,8 +23,8 @@
                     <x-input-error :messages="$errors->get('period')" class="mt-1" />
                 </div>
                 <div>
-                    <x-input-label for="file" value="Contribution File (CSV)" />
-                    <input id="file" wire:model="file" type="file" accept=".csv,text/csv" class="mt-1 block w-full text-sm" />
+                    <x-input-label for="file" value="Contribution File (Excel .xlsx or CSV)" />
+                    <input id="file" wire:model="file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="mt-1 block w-full text-sm" />
                     <x-input-error :messages="$errors->get('file')" class="mt-1" />
                 </div>
             </div>

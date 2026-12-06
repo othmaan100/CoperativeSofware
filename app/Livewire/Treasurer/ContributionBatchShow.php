@@ -33,10 +33,17 @@ class ContributionBatchShow extends Component
     {
         abort_unless($this->batch->status !== 'posted', 400, 'A posted batch cannot be modified.');
 
-        $this->validate(['replacementFile' => ['required', 'file', 'mimes:csv,txt', 'max:5120']]);
+        $this->validate(['replacementFile' => ['required', 'file', 'extensions:csv,txt,xlsx', 'mimes:csv,txt,xlsx,zip', 'max:5120']]);
 
         $storedPath = $this->replacementFile->store('contribution-batches', 'local');
         $fullPath = Storage::disk('local')->path($storedPath);
+
+        if ($problem = ContributionBatches::headerProblem($fullPath)) {
+            Storage::disk('local')->delete($storedPath);
+            $this->addError('replacementFile', $problem);
+
+            return;
+        }
 
         $rows = ContributionBatches::parseRows($fullPath);
 

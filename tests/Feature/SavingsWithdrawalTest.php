@@ -171,13 +171,208 @@ class SavingsWithdrawalTest extends TestCase
         $content = ob_get_clean();
 
         $this->assertStringContainsString('FCET-4001', $content);
-        $this->assertStringContainsString('7500.00', $content);
-        $this->assertStringContainsString('IPPIS-55501', $content, 'The template should include each member\'s IPPIS Number for reference.');
+        $this->assertStringContainsString('"7,500.00"', $content);
+        $this->assertStringContainsString('IPPIS-55501', $content, 'The template should include each member\'s IPPIS Number.');
+        $this->assertStringContainsString(strtoupper($active->full_name), $content);
         $this->assertStringNotContainsString('FCET-4002', $content, 'Pending (non-active) members must not appear in the template.');
 
-        $headerLine = strtok($content, "\n");
-        $this->assertStringNotContainsString('full_name', $headerLine);
-        $this->assertStringNotContainsString('department', $headerLine);
+        // The payroll schedule layout: S/NO, STAFF NO., IPPIS NO., FULL NAME, savings — with a grand-total line.
+        $lines = array_values(array_filter(explode("\n", trim($content))));
+        $this->assertSame(['S/NO', 'STAFF NO.', 'IPPIS NO.', 'FULL NAME', 'STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS'], str_getcsv($lines[0]));
+        $this->assertSame('1', str_getcsv($lines[1])[0]);
+        $this->assertSame(['', '', '', '', '7,500.00'], str_getcsv(end($lines)));
+    }
+
+    public function test_the_payroll_savings_schedule_uploads_as_sent_by_the_bursary(): void
+    {
+        $byStaffNo = $this->makeActiveMember(['staff_id' => 'FCE100141', 'ippis_number' => 'TI53653']);
+        $byIppis = $this->makeActiveMember(['staff_id' => 'FCE101029', 'ippis_number' => 'TI54017']);
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+
+        // As exported from the payroll spreadsheet: spaced, comma-formatted
+        // amounts, padded cells, a Staff No. typo matched by IPPIS No., a
+        // duplicate, an unknown member, and the grand-total line.
+        $csv = "\xEF\xBB\xBFS/NO,STAFF NO.,IPPIS NO.,FULL NAME,STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS\n"
+            ."1,FCE100141,TI53653,DR YUNUSA MOHAMMED MADU,\" 30,000.00 \"\n"
+            ."2,FCE1001029, TI54017 , AJIYA ABUBAKAR BABA ,\" 100,000.00 \"\n"
+            ."3,FCE100141,TI53653,DR YUNUSA MOHAMMED MADU,\" 30,000.00 \"\n"
+            ."4,FCE999999,TI00000,UNKNOWN PERSON,\" 5,000.00 \"\n"
+            .",,,,\" 165,000.00 \"\n";
+
+        Livewire::actingAs($treasurer)->test(ContributionBatches::class)
+            ->set('period', '2026-10')
+            ->set('file', UploadedFile::fake()->createWithContent('017-Saving.csv', $csv))
+            ->call('processUpload')
+            ->assertHasNoErrors();
+
+        $batch = \App\Models\ContributionBatch::firstOrFail();
+        $rows = $batch->rows;
+
+        $this->assertSame(4, $batch->total_records, 'The grand-total line must be skipped.');
+        $this->assertEquals(130000, (float) $batch->total_amount);
+
+        $this->assertTrue($rows[0]['matched']);
+        $this->assertSame($byStaffNo->id, $rows[0]['member_id']);
+        $this->assertEquals(30000, $rows[0]['amount']);
+
+        $this->assertTrue($rows[1]['matched'], 'A Staff No. not on record is matched by IPPIS No.');
+        $this->assertSame($byIppis->id, $rows[1]['member_id']);
+        $this->assertStringContainsString('FCE101029', $rows[1]['note']);
+        $this->assertSame('AJIYA ABUBAKAR BABA', $rows[1]['file_name']);
+
+        $this->assertFalse($rows[2]['matched'], 'A member listed twice must not be credited twice.');
+        $this->assertStringContainsString('row 1', $rows[2]['error']);
+
+        $this->assertFalse($rows[3]['matched']);
+        $this->assertSame('UNKNOWN PERSON', $rows[3]['file_name']);
+
+        Livewire::actingAs($treasurer)
+            ->test(ContributionBatchShow::class, ['batch' => $batch])
+            ->assertSee('UNKNOWN PERSON')
+            ->assertSee("Matched by IPPIS No. — the member's Staff No. on record is FCE101029.")
+            ->call('post');
+
+        $this->assertEquals(100000, (float) SavingsAccount::where('member_id', $byIppis->id)->value('balance'));
+        $this->assertEquals(30000, (float) SavingsAccount::where('member_id', $byStaffNo->id)->value('balance'));
+    }
+
+    public function test_a_file_without_the_schedule_headings_is_rejected_with_a_clear_message(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+
+        Livewire::actingAs($treasurer)->test(ContributionBatches::class)
+            ->set('period', '2026-10')
+            ->set('file', UploadedFile::fake()->createWithContent('wrong.csv', "NAME,VALUE\nA,1\n"))
+            ->call('processUpload')
+            ->assertHasErrors('file');
+
+        $this->assertSame(0, \App\Models\ContributionBatch::count());
+    }
+
+    /**
+     * Build an .xlsx the way Excel writes one: text in shared strings (one
+     * as rich text), numbers as raw values, the sheet linked from the
+     * workbook through a relationship id, and empty cells left out.
+     */
+    protected function makeXlsx(array $rows): string
+    {
+        $strings = [];
+        $sheetRows = '';
+        foreach ($rows as $r => $cells) {
+            $xmlCells = '';
+            foreach ($cells as $c => $value) {
+                if ($value === null || $value === '') {
+                    continue; // Excel omits empty cells.
+                }
+                $ref = chr(65 + $c).($r + 1);
+                if (is_int($value) || is_float($value)) {
+                    $xmlCells .= "<c r=\"{$ref}\"><v>{$value}</v></c>";
+                } else {
+                    $index = array_search($value, $strings, true);
+                    if ($index === false) {
+                        $strings[] = $value;
+                        $index = count($strings) - 1;
+                    }
+                    $xmlCells .= "<c r=\"{$ref}\" t=\"s\"><v>{$index}</v></c>";
+                }
+            }
+            $sheetRows .= '<row r="'.($r + 1).'">'.$xmlCells.'</row>';
+        }
+
+        $si = '';
+        foreach ($strings as $i => $string) {
+            $escaped = htmlspecialchars($string, ENT_XML1);
+            // Store the first heading as rich text (two formatted runs).
+            $si .= $i === 0 && mb_strlen($string) > 2
+                ? '<si><r><rPr><b/></rPr><t>'.htmlspecialchars(mb_substr($string, 0, 2), ENT_XML1).'</t></r><r><t xml:space="preserve">'.htmlspecialchars(mb_substr($string, 2), ENT_XML1).'</t></r></si>'
+                : "<si><t xml:space=\"preserve\">{$escaped}</t></si>";
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'xlsx');
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Savings" sheetId="1" r:id="rId3"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/savings.xml"/></Relationships>');
+        $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'.$si.'</sst>');
+        $zip->addFromString('xl/worksheets/savings.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'.$sheetRows.'</sheetData></worksheet>');
+        $zip->close();
+
+        $content = file_get_contents($path);
+        unlink($path);
+
+        return $content;
+    }
+
+    public function test_the_payroll_savings_schedule_uploads_directly_as_an_excel_file(): void
+    {
+        $first = $this->makeActiveMember(['staff_id' => 'FCE100141', 'ippis_number' => 'TI53653']);
+        $second = $this->makeActiveMember(['staff_id' => 'FCE100625', 'ippis_number' => 'TI53768']);
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+
+        $xlsx = $this->makeXlsx([
+            ['Saving Staff Cooperative Society Limited – October 2026'], // title row above the headings
+            [],
+            ['S/NO', "STAFF NO.", "IPPIS NO.", 'FULL NAME', "STAFF\nCOOPERATIVE\nSOCIETY\nLIMITED-\nCONTRIBUTOR\nY SAVINGS"],
+            [1, 'FCE100141', 'TI53653', 'DR YUNUSA MOHAMMED MADU', 30000],
+            [2, 'FCE100625', ' TI53768 ', ' NANGERE MOHAMMED GARBA ', 149999.99999999997],
+            [3, 'FCE999999', null, 'UNKNOWN PERSON', 5000], // IPPIS cell left empty
+            [null, null, null, null, 184999.99999999997], // grand total
+        ]);
+
+        Livewire::actingAs($treasurer)->test(ContributionBatches::class)
+            ->set('period', '2026-10')
+            ->set('file', UploadedFile::fake()->createWithContent('017-Saving October 2026.xlsx', $xlsx))
+            ->call('processUpload')
+            ->assertHasNoErrors();
+
+        $batch = \App\Models\ContributionBatch::firstOrFail();
+        $rows = $batch->rows;
+
+        $this->assertSame(3, $batch->total_records, 'The title rows, heading row and grand-total line must be skipped.');
+        $this->assertEquals(180000, (float) $batch->total_amount);
+        $this->assertSame($first->id, $rows[0]['member_id']);
+        $this->assertEquals(30000, $rows[0]['amount']);
+        $this->assertSame($second->id, $rows[1]['member_id']);
+        $this->assertEquals(150000, $rows[1]['amount'], 'Floating-point noise in Excel numbers must be tidied.');
+        $this->assertSame('NANGERE MOHAMMED GARBA', $rows[1]['file_name']);
+        $this->assertSame('TI53768', $rows[1]['file_ippis']);
+        $this->assertFalse($rows[2]['matched']);
+        $this->assertNull($rows[2]['file_ippis']);
+
+        // A corrected Excel file can replace it on the review page too.
+        $corrected = $this->makeXlsx([
+            ['S/NO', 'STAFF NO.', 'IPPIS NO.', 'FULL NAME', 'STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS'],
+            [1, 'FCE100141', 'TI53653', 'DR YUNUSA MOHAMMED MADU', 30000],
+            [2, 'FCE100625', 'TI53768', 'NANGERE MOHAMMED GARBA', 150000],
+        ]);
+
+        Livewire::actingAs($treasurer)
+            ->test(ContributionBatchShow::class, ['batch' => $batch])
+            ->set('replacementFile', UploadedFile::fake()->createWithContent('corrected.xlsx', $corrected))
+            ->call('reupload')
+            ->assertHasNoErrors()
+            ->call('post');
+
+        $this->assertEquals(150000, (float) SavingsAccount::where('member_id', $second->id)->value('balance'));
+        $this->assertSame('posted', $batch->fresh()->status);
+    }
+
+    public function test_a_damaged_or_old_format_excel_file_is_rejected_with_a_clear_message(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+
+        Livewire::actingAs($treasurer)->test(ContributionBatches::class)
+            ->set('period', '2026-10')
+            ->set('file', UploadedFile::fake()->createWithContent('broken.xlsx', "PK\x03\x04not really a zip"))
+            ->call('processUpload')
+            ->assertHasErrors('file');
+
+        $this->assertSame(0, \App\Models\ContributionBatch::count());
     }
 
     public function test_ippis_number_is_shown_on_the_batch_review_page_but_not_required_in_the_upload(): void

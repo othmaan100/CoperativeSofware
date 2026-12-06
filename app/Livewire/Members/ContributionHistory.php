@@ -48,6 +48,15 @@ class ContributionHistory extends Component
             ->oldest('created_at')
             ->first();
 
+        // Changes the Treasurer made directly (not requested by the member).
+        $treasurerChangeIds = $this->member->events()
+            ->reorder()
+            ->where('event_type', 'contribution_changed_by_treasurer')
+            ->get()
+            ->map(fn ($event) => $event->payload['change_request_id'] ?? null)
+            ->filter()
+            ->all();
+
         $firstApproved = $requests->firstWhere('status', 'approved');
         $startingAmount = $approvalEvent?->payload['approved_monthly_contribution']
             ?? $firstApproved?->current_amount
@@ -72,13 +81,14 @@ class ContributionHistory extends Component
 
         foreach ($requests as $request) {
             $approved = $request->status === 'approved';
+            $byTreasurer = in_array($request->id, $treasurerChangeIds);
 
             $rows->push([
                 'date' => $approved || $request->status === 'rejected' ? ($request->reviewed_at ?? $request->requested_at) : $request->requested_at,
                 'requested_on' => $request->requested_at,
-                'event' => 'Change requested by member',
+                'event' => $byTreasurer ? 'Changed by Treasurer' : 'Change requested by member',
                 'from' => (float) $request->current_amount,
-                'requested' => (float) $request->requested_amount,
+                'requested' => $byTreasurer ? null : (float) $request->requested_amount,
                 'to' => $approved ? (float) $request->approved_amount : null,
                 'status' => $request->status,
                 'by' => $request->reviewedBy?->name,

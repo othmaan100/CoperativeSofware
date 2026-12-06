@@ -206,7 +206,7 @@ new class extends Component
             @endcanany
 
             @canany(['post_contribution_batch', 'confirm_voluntary_deposit', 'adjust_contribution', 'treasurer_review_withdrawal', 'chairman_authorize_withdrawal', 'initiate_reversal', 'authorize_reversal', 'manage_withdrawal_conditions'])
-                <x-sidebar-group label="Savings & Withdrawals" :active="request()->routeIs(['treasurer.contribution-batches.*', 'treasurer.withdrawal-imports.*', 'treasurer.voluntary-deposits', 'treasurer.contribution-change-requests', 'treasurer.withdrawals', 'chairman.withdrawals', 'reversals.*', 'withdrawal-conditions.*'])">
+                <x-sidebar-group label="Savings & Withdrawals" :active="request()->routeIs(['treasurer.contribution-batches.*', 'treasurer.withdrawal-imports.*', 'treasurer.voluntary-deposits', 'treasurer.contribution-change-requests', 'treasurer.member-contributions', 'treasurer.withdrawals', 'chairman.withdrawals', 'reversals.*', 'withdrawal-conditions.*'])">
                     @can('post_contribution_batch')
                         <x-sidebar-link :href="route('treasurer.contribution-batches.index')" :active="request()->routeIs('treasurer.contribution-batches.*')" wire:navigate>
                             {{ __('Contributions') }}
@@ -223,6 +223,9 @@ new class extends Component
                     @endcan
 
                     @can('adjust_contribution')
+                        <x-sidebar-link :href="route('treasurer.member-contributions')" :active="request()->routeIs('treasurer.member-contributions')" wire:navigate>
+                            {{ __('Member Contributions') }}
+                        </x-sidebar-link>
                         <x-sidebar-link :href="route('treasurer.contribution-change-requests')" :active="request()->routeIs('treasurer.contribution-change-requests')" wire:navigate>
                             {{ __('Contribution Changes') }}
                         </x-sidebar-link>

@@ -117,6 +117,7 @@ Route::middleware('auth')->group(function () {
     Route::get('voluntary-deposits/{intent}/receipt', [\App\Http\Controllers\ReceiptController::class, 'depositReceipt'])->name('voluntary-deposits.receipt');
     Route::get('loan-repayment-intents/{intent}/receipt', [\App\Http\Controllers\ReceiptController::class, 'repaymentReceipt'])->name('loan-repayment-intents.receipt');
     Route::get('treasurer/contribution-change-requests', ContributionChangeRequests::class)->name('treasurer.contribution-change-requests');
+    Route::get('treasurer/member-contributions', \App\Livewire\Treasurer\MemberContributions::class)->name('treasurer.member-contributions');
     Route::get('treasurer/withdrawals', WithdrawalsReview::class)->name('treasurer.withdrawals');
     Route::get('treasurer/members/{member}/deceased-disbursement', InitiateDeceasedDisbursement::class)->name('treasurer.deceased-disbursement');
     Route::get('treasurer/member-imports', MemberImports::class)->name('treasurer.member-imports.index');

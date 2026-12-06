@@ -4,7 +4,7 @@ namespace App\Livewire\Treasurer;
 
 use App\Models\ContributionBatch;
 use App\Models\Member;
-use App\Support\Csv;
+use App\Support\SpreadsheetReader;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
@@ -31,63 +31,163 @@ class ContributionBatches extends Component
     {
         return [
             'period' => ['required', 'regex:/^\d{4}-\d{2}$/'],
-            'file' => ['required', 'file', 'mimes:csv,txt', 'max:5120'],
+            'file' => ['required', 'file', 'extensions:csv,txt,xlsx', 'mimes:csv,txt,xlsx,zip', 'max:5120'],
+        ];
+    }
+
+    /** The payroll schedule's column headings, as the bursary sends them. */
+    public const TEMPLATE_HEADERS = ['S/NO', 'STAFF NO.', 'IPPIS NO.', 'FULL NAME', 'STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS'];
+
+    /**
+     * Find each column by its heading. Headings are compared with spaces and
+     * punctuation removed, so "STAFF NO.", "Staff No" and "staff_id" all work,
+     * and the long savings heading is found by its key word. The older
+     * staff_id,amount,shares layout is still read.
+     */
+    protected static function columnIndexes(array $header): array
+    {
+        $keys = array_map(fn ($h) => preg_replace('/[^a-z0-9]/', '', strtolower((string) $h)), $header);
+
+        $find = function (callable $test) use ($keys) {
+            foreach ($keys as $index => $key) {
+                if ($key !== '' && $test($key)) {
+                    return $index;
+                }
+            }
+
+            return false;
+        };
+
+        return [
+            'staff' => $find(fn ($k) => in_array($k, ['staffno', 'staffnumber', 'staffid'], true)),
+            'ippis' => $find(fn ($k) => in_array($k, ['ippisno', 'ippisnumber', 'ippis'], true)),
+            'name' => $find(fn ($k) => in_array($k, ['fullname', 'name', 'membername'], true)),
+            'amount' => $find(fn ($k) => $k === 'amount' || str_contains($k, 'savings') || str_contains($k, 'contribut')),
+            'shares' => $find(fn ($k) => $k === 'shares'),
         ];
     }
 
     /**
-     * Parses staff_id, amount (savings contribution) and an optional shares
-     * column (whole number of shares to purchase this period) — shared by
-     * both the initial upload and a corrected re-upload.
+     * Why a file can't be read, or null if its headings are fine.
+     */
+    public static function headerProblem(string $fullPath): ?string
+    {
+        try {
+            [, $columns] = self::locateHeader(SpreadsheetReader::rows($fullPath));
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        $missing = array_keys(array_filter([
+            'STAFF NO.' => $columns['staff'] === false,
+            'STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS' => $columns['amount'] === false,
+        ]));
+
+        return $missing === [] ? null
+            : 'The file has no '.implode(' or ', $missing).' column. The sheet must have a heading row with: '.implode(', ', self::TEMPLATE_HEADERS).'.';
+    }
+
+    /**
+     * The heading row and its columns. The headings are usually the first
+     * row, but a payroll sheet may have title lines above them, so the first
+     * 20 rows are searched for one naming both the Staff No. and the amount.
+     *
+     * @return array{0: int, 1: array}
+     */
+    protected static function locateHeader(array $sheet): array
+    {
+        $first = self::columnIndexes($sheet[0] ?? []);
+
+        foreach (array_slice($sheet, 0, 20, true) as $index => $row) {
+            $columns = self::columnIndexes($row);
+            if ($columns['staff'] !== false && $columns['amount'] !== false) {
+                return [$index, $columns];
+            }
+        }
+
+        return [0, $first];
+    }
+
+    /** "30,000.00", " ₦30,000 " and "30000" all read as 30000. */
+    protected static function cleanAmount(string $value): string
+    {
+        return preg_replace('/[^0-9.\-]/', '', $value);
+    }
+
+    /**
+     * Reads the payroll deduction schedule (S/NO, STAFF NO., IPPIS NO., FULL
+     * NAME, CONTRIBUTORY SAVINGS) — shared by both the initial upload and a
+     * corrected re-upload. Rows without a Staff No. (such as the schedule's
+     * grand-total line) are skipped. A row whose Staff No. matches no active
+     * member is matched by its IPPIS No. instead, and says so.
      */
     public static function parseRows(string $fullPath): array
     {
         $rows = [];
-        $handle = fopen($fullPath, 'r');
-        $header = Csv::readHeader($handle);
-        $staffIdIdx = array_search('staff_id', $header, true);
-        $amountIdx = array_search('amount', $header, true);
-        $sharesIdx = array_search('shares', $header, true);
+        $sheet = SpreadsheetReader::rows($fullPath);
+        [$headerIndex, $columns] = self::locateHeader($sheet);
+        $seenMembers = [];
 
-        while (($line = fgetcsv($handle)) !== false) {
-            if ($staffIdIdx === false || $amountIdx === false || ! isset($line[$staffIdIdx])) {
-                continue;
-            }
+        if ($columns['staff'] === false || $columns['amount'] === false) {
+            return [];
+        }
 
-            $staffId = trim($line[$staffIdIdx]);
-            $amount = trim($line[$amountIdx] ?? '');
-            $shares = $sharesIdx !== false ? trim($line[$sharesIdx] ?? '') : '';
+        // Non-breaking spaces (common in Excel) are trimmed like ordinary ones.
+        $cell = fn (array $line, string $column) => $columns[$column] !== false ? trim(str_replace("\u{00A0}", ' ', (string) ($line[$columns[$column]] ?? ''))) : '';
 
+        foreach (array_slice($sheet, $headerIndex + 1) as $line) {
+
+            $staffId = $cell($line, 'staff');
             if ($staffId === '') {
                 continue;
             }
 
+            $fileIppis = $cell($line, 'ippis');
+            $fileName = preg_replace('/\s+/', ' ', $cell($line, 'name'));
+            $amount = self::cleanAmount($cell($line, 'amount'));
+            $shares = $cell($line, 'shares');
+
             $member = Member::query()->where('staff_id', $staffId)->where('status', 'active')->first();
+            $note = null;
+
+            if (! $member && $fileIppis !== '') {
+                $member = Member::query()->where('ippis_number', $fileIppis)->where('status', 'active')->first();
+                if ($member) {
+                    $note = "Matched by IPPIS No. — the member's Staff No. on record is {$member->staff_id}.";
+                }
+            }
 
             $error = null;
             if (! $member) {
-                $error = 'No active member found for this Staff ID.';
+                $error = 'No active member found for this Staff No. or IPPIS No.';
+            } elseif (isset($seenMembers[$member->id])) {
+                $error = "This member already appears on row {$seenMembers[$member->id]} of this file.";
             } elseif (! is_numeric($amount) || (float) $amount <= 0) {
                 $error = 'Amount must be a positive number.';
             } elseif ($shares !== '' && (! ctype_digit($shares) || (int) $shares < 0)) {
                 $error = 'Shares must be zero or a positive whole number.';
             }
 
+            if ($member && ! isset($seenMembers[$member->id])) {
+                $seenMembers[$member->id] = count($rows) + 1;
+            }
+
             $rows[] = [
                 'staff_id' => $staffId,
+                'file_name' => $fileName !== '' ? $fileName : null,
+                'file_ippis' => $fileIppis !== '' ? $fileIppis : null,
                 'amount' => is_numeric($amount) ? (float) $amount : null,
                 'shares' => $shares !== '' && ctype_digit($shares) ? (int) $shares : 0,
                 'member_id' => $member?->id,
                 'member_name' => $member?->full_name,
-                // Looked up from the matched member's own record, purely for
-                // the Treasurer's reference — never read from the uploaded
-                // file, so it can't be spoofed or drift from the CSV.
+                // From the matched member's own record, so the Treasurer can
+                // compare it with the IPPIS No. on the schedule.
                 'ippis_number' => $member?->ippis_number,
                 'matched' => $error === null,
+                'note' => $error === null ? $note : null,
                 'error' => $error,
             ];
         }
-        fclose($handle);
 
         return $rows;
     }
@@ -98,6 +198,13 @@ class ContributionBatches extends Component
 
         $storedPath = $this->file->store('contribution-batches', 'local');
         $fullPath = Storage::disk('local')->path($storedPath);
+
+        if ($problem = self::headerProblem($fullPath)) {
+            Storage::disk('local')->delete($storedPath);
+            $this->addError('file', $problem);
+
+            return;
+        }
 
         $rows = self::parseRows($fullPath);
 
@@ -125,22 +232,31 @@ class ContributionBatches extends Component
             ->where('status', 'active')
             ->orderBy('department')
             ->orderBy('full_name')
-            ->get(['staff_id', 'approved_monthly_contribution', 'ippis_number']);
+            ->get(['staff_id', 'full_name', 'approved_monthly_contribution', 'ippis_number']);
 
-        $filename = 'contribution-template-'.now()->format('Y-m').'.csv';
+        $filename = 'Saving Staff Cooperative Society Limited - '.now()->format('F Y').'.csv';
 
         return response()->streamDownload(function () use ($members) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['staff_id', 'amount', 'shares', 'ippis_number']);
+            fputcsv($handle, self::TEMPLATE_HEADERS);
 
-            foreach ($members as $member) {
+            $total = 0.0;
+            foreach ($members->values() as $index => $member) {
+                $amount = (float) $member->approved_monthly_contribution;
+                $total += $amount;
+
                 fputcsv($handle, [
+                    $index + 1,
                     $member->staff_id,
-                    number_format((float) $member->approved_monthly_contribution, 2, '.', ''),
-                    0,
                     $member->ippis_number,
+                    strtoupper((string) $member->full_name),
+                    number_format($amount, 2),
                 ]);
             }
+
+            // The schedule's grand-total line; it has no Staff No., so it is
+            // skipped when the file is uploaded back.
+            fputcsv($handle, ['', '', '', '', number_format($total, 2)]);
 
             fclose($handle);
         }, $filename, ['Content-Type' => 'text/csv']);

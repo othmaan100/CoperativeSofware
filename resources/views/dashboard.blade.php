@@ -138,6 +138,10 @@
                     @endcan
 
                     @can('adjust_contribution')
+                        <a href="{{ route('treasurer.member-contributions') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
+                            <h4 class="font-medium text-slate-900 dark:text-white">Member Monthly Contributions</h4>
+                            <p class="text-sm text-gray-500">Find a member and change their monthly contribution amount.</p>
+                        </a>
                         <a href="{{ route('treasurer.contribution-change-requests') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
                             <h4 class="font-medium text-slate-900 dark:text-white">Contribution Change Requests</h4>
                             <p class="text-sm text-gray-500">Review member requests to change their monthly contribution.</p>
