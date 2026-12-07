@@ -697,6 +697,7 @@ class CycleShow extends Component
 
         $releasePreview = null;
         if ($releaseRequest) {
+            $releaseRequest->setRelation('lines', $releaseRequest->lines->sortBy(fn ($line) => mb_strtolower($line->label()), SORT_NATURAL)->values());
             $subtotal = round($releaseRequest->lines->sum(
                 fn ($line) => (is_numeric($this->releaseQuantities[$line->id] ?? null) ? (float) $this->releaseQuantities[$line->id] : 0) * (float) $line->fixed_unit_price
             ), 2);
@@ -712,8 +713,10 @@ class CycleShow extends Component
 
         return view('livewire.commodities.cycle-show', [
             'demand' => $this->cycle->demandSummary(),
-            'requests' => $this->cycle->requests()->with(['member', 'loan', 'lines'])->get(),
-            'cycleItems' => $this->cycle->prices()->with(['commodityItem', 'revisedBy'])->get(),
+            'requests' => $this->cycle->requests()->with(['member', 'loan', 'lines'])->get()
+                ->sortBy(fn ($request) => mb_strtolower((string) $request->member?->full_name), SORT_NATURAL)->values(),
+            'cycleItems' => $this->cycle->prices()->with(['commodityItem', 'revisedBy'])->get()
+                ->sortBy(fn ($price) => mb_strtolower($price->label()), SORT_NATURAL)->values(),
             'storeSkus' => $this->cycle->isPricingOpen() ? $this->catalogueSkus() : collect(),
             'releaseRequest' => $releaseRequest,
             'releasePreview' => $releasePreview,

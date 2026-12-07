@@ -88,7 +88,7 @@ class Inventory extends Component
      * catalogue (so new goods can be received) plus anything priced, requested
      * or already moved in this cycle.
      */
-    protected function skus(CommodityCycle $cycle): Collection
+    public function skus(CommodityCycle $cycle): Collection
     {
         $skus = collect();
         $add = function (?CommodityItem $item, ?string $unit) use (&$skus) {
@@ -118,7 +118,7 @@ class Inventory extends Component
             $add($line->commodityItem, $line->unit_basis);
         }
 
-        return $skus->sortBy('label');
+        return $skus->sortBy(fn ($sku) => mb_strtolower($sku->label), SORT_NATURAL);
     }
 
     /**
@@ -126,7 +126,7 @@ class Inventory extends Component
      * in, what went out (and why), what members asked for, what is still to
      * be released, and the good stock on hand.
      */
-    protected function stockStatus(CommodityCycle $cycle, Collection $skus): Collection
+    public function stockStatus(CommodityCycle $cycle, Collection $skus): Collection
     {
         $moves = $cycle->stockMovements()
             ->select('commodity_item_id', 'unit', 'type', DB::raw('SUM(quantity) as qty'), DB::raw('SUM(quantity * COALESCE(unit_cost, 0)) as value'))

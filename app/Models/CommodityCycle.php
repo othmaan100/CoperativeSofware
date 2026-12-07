@@ -191,6 +191,7 @@ class CommodityCycle extends Model
                     'request_count' => $lines->pluck('commodity_request_id')->unique()->count(),
                 ];
             })
+            ->sortBy(fn ($row) => mb_strtolower($row->label), SORT_NATURAL)
             ->values();
     }
 }

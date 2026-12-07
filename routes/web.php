@@ -209,6 +209,8 @@ Route::middleware('auth')->group(function () {
     Route::get('commodities/cycles', CyclesIndex::class)->name('commodities.cycles.index');
     Route::get('commodities/cycles/{cycle}', CycleShow::class)->name('commodities.cycles.show');
     Route::get('commodities/inventory', \App\Livewire\Commodities\Inventory::class)->name('commodities.inventory');
+    Route::get('commodities/inventory/print', [\App\Http\Controllers\CommodityPrintController::class, 'inventory'])->name('commodities.inventory.print');
+    Route::get('commodities/cycles/{cycle}/print', [\App\Http\Controllers\CommodityPrintController::class, 'cycleRequests'])->name('commodities.cycles.print');
 });
 
 require __DIR__.'/auth.php';

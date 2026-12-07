@@ -20,6 +20,8 @@
             @endif
             <div><p class="text-sm text-gray-500">Markup</p><p class="font-semibold">{{ $cycle->markupPctTotal() }}% ({{ $cycle->markup_admin_pct }}% admin + {{ $cycle->markup_profit_pct }}% profit)</p></div>
 
+            <a href="{{ route('commodities.cycles.print', $cycle) }}" target="_blank" class="inline-flex items-center px-3 py-2 rounded-md border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50">Print Request List</a>
+
             @if ($cycle->uses_inventory)
                 @canany(['manage_commodity_inventory', 'view_commodity_inventory'])
                     <a href="{{ route('commodities.inventory', ['cycle' => $cycle->id]) }}" wire:navigate class="text-sm text-emerald-700 hover:underline">Store inventory &rarr;</a>

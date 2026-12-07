@@ -51,9 +51,30 @@
                                     <span class="ml-1 text-xs text-emerald-600">(auto-added)</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3 text-right space-x-2">
-                                <button wire:click="openEdit({{ $item->id }})" class="text-emerald-600 hover:underline">Edit</button>
-                                <button wire:click="toggleActive({{ $item->id }})" class="text-gray-600 hover:underline">{{ $item->is_active ? 'Deactivate' : 'Activate' }}</button>
+                            <td class="px-4 py-3">
+                                {{-- Large, well-spaced buttons (stacked on phones) so a tap can't land on the wrong one; status changes ask first. --}}
+                                <div class="flex flex-col sm:flex-row sm:items-center gap-3" style="justify-content: flex-end">
+                                    <button type="button" wire:click="openEdit({{ $item->id }})"
+                                        class="inline-flex items-center justify-center px-3 py-2 rounded-md border border-emerald-600 text-emerald-700 font-medium hover:bg-emerald-50 whitespace-nowrap"
+                                        style="min-height: 40px; min-width: 96px">
+                                        Edit
+                                    </button>
+                                    @if ($item->is_active)
+                                        <button type="button" wire:click="toggleActive({{ $item->id }})"
+                                            wire:confirm="Deactivate &quot;{{ $item->description }}&quot;? Members will no longer be able to request it."
+                                            class="inline-flex items-center justify-center px-3 py-2 rounded-md border border-red-300 text-red-600 font-medium hover:bg-red-50 whitespace-nowrap"
+                                            style="min-height: 40px; min-width: 96px">
+                                            Deactivate
+                                        </button>
+                                    @else
+                                        <button type="button" wire:click="toggleActive({{ $item->id }})"
+                                            wire:confirm="Activate &quot;{{ $item->description }}&quot; so members can request it again?"
+                                            class="inline-flex items-center justify-center px-3 py-2 rounded-md border border-gray-300 text-gray-700 font-medium hover:bg-gray-50 whitespace-nowrap"
+                                            style="min-height: 40px; min-width: 96px">
+                                            Activate
+                                        </button>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty

@@ -138,7 +138,20 @@ class WithdrawalsAuthorization extends Component
             $query->where('status', 'treasurer_approved')->latest('treasurer_reviewed_at');
         }
 
+        // Totals over every request in this tab (and date range), not just this page.
+        $summary = (clone $query)->reorder()->toBase()->selectRaw("
+            COUNT(*) as count,
+            COALESCE(SUM(requested_amount), 0) as requested,
+            COALESCE(SUM(COALESCE(approved_amount, requested_amount)), 0) as approved,
+            COALESCE(SUM(CASE WHEN status IN ('chairman_authorized', 'disbursed') THEN COALESCE(approved_amount, requested_amount) ELSE 0 END), 0) as authorized,
+            COALESCE(SUM(CASE WHEN status = 'chairman_authorized' THEN COALESCE(approved_amount, requested_amount) ELSE 0 END), 0) as awaiting_payment,
+            SUM(CASE WHEN status IN ('chairman_authorized', 'disbursed') THEN 1 ELSE 0 END) as authorized_count,
+            COALESCE(SUM(CASE WHEN status = 'chairman_declined' THEN requested_amount ELSE 0 END), 0) as declined,
+            SUM(CASE WHEN status = 'chairman_declined' THEN 1 ELSE 0 END) as declined_count
+        ")->first();
+
         return view('livewire.chairman.withdrawals-authorization', [
+            'summary' => $summary,
             'requests' => $query->latest('id')->paginate(15),
             'activeRequest' => $this->activeId ? WithdrawalRequest::with('account')->find($this->activeId) : null,
         ]);

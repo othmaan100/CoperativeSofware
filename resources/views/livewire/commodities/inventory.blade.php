@@ -46,6 +46,7 @@
 
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
                 <div class="px-4 pt-4">
+                    <a href="{{ route('commodities.inventory.print', ['cycle' => $cycle->id]) }}" target="_blank" class="inline-flex items-center px-3 py-2 rounded-md border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50" style="float: right">Print Stock Sheet</a>
                     <h3 class="font-semibold">Stock Status</h3>
                     <p class="text-xs text-gray-500">Good stock on hand = carried in + received ± adjustments − damaged − released − written off − carried out.</p>
                 </div>

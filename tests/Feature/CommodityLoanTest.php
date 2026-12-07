@@ -407,6 +407,26 @@ class CommodityLoanTest extends TestCase
             ->assertSee('50kg bag');
     }
 
+    public function test_catalogue_action_buttons_are_large_and_status_changes_ask_first(): void
+    {
+        $secretary = User::factory()->create();
+        $secretary->assignRole('secretary');
+
+        $active = CommodityItem::create(['description' => 'Zebra Rice', 'pack_unit' => '50kg bag', 'is_active' => true]);
+        $inactive = CommodityItem::create(['description' => 'Zebra Beans', 'pack_unit' => 'bag', 'is_active' => false]);
+
+        $html = Livewire::actingAs($secretary)->test(CatalogueManager::class)->set('search', 'Zebra')->html();
+
+        // Buttons are a comfortable tap size and stack on small screens.
+        $this->assertStringContainsString('flex flex-col sm:flex-row', $html);
+        $this->assertSame(2 * substr_count($html, 'wire:click="openEdit('), substr_count($html, 'min-height: 40px'), 'Both buttons on every row are tap-sized.');
+
+        // Deactivating or reactivating asks for confirmation; editing just opens the form.
+        $this->assertMatchesRegularExpression('/wire:click="toggleActive\('.$active->id.'\)"\s+wire:confirm="Deactivate &quot;Zebra Rice&quot;/', $html);
+        $this->assertMatchesRegularExpression('/wire:click="toggleActive\('.$inactive->id.'\)"\s+wire:confirm="Activate &quot;Zebra Beans&quot;/', $html);
+        $this->assertDoesNotMatchRegularExpression('/wire:click="openEdit\(\d+\)"\s+wire:confirm/', $html);
+    }
+
     public function test_request_form_shows_unit_placeholder_examples_after_the_quantity_field(): void
     {
         $secretary = User::factory()->create();
@@ -941,5 +961,85 @@ class CommodityLoanTest extends TestCase
             ->assertSee('80,000.00')
             ->assertSee('42,000.00')
             ->assertDontSee('Quarter bag');
+    }
+
+    /** An inventory cycle with items and members deliberately created out of name order. */
+    protected function cycleWithUnsortedRequests(): array
+    {
+        $secretary = $this->userWithRole('secretary');
+        $storeOfficer = $this->userWithRole('store_officer');
+        $cycle = $this->inventoryCycle($secretary, ['status' => CommodityCycle::STATUS_REQUESTS_CLOSED]);
+
+        $zobo = CommodityItem::create(['description' => 'Zobo Leaves', 'pack_unit' => 'Bag', 'is_active' => true]);
+        $apple = CommodityItem::create(['description' => 'apple Juice', 'pack_unit' => 'Carton', 'is_active' => true]);
+        $mango = CommodityItem::create(['description' => 'Mango Drink', 'pack_unit' => 'Carton', 'is_active' => true]);
+        $this->price($cycle, $zobo, 'Bag', 5000, $storeOfficer);
+        $this->price($cycle, $apple, 'Carton', 7000, $storeOfficer);
+        $this->price($cycle, $mango, 'Carton', 6000, $storeOfficer);
+
+        foreach (['Yakubu Zanna' => 'FCET-7701', 'Aisha Bello' => 'FCET-7702', 'musa garba' => 'FCET-7703'] as $name => $staffId) {
+            $member = $this->makeActiveMember(['full_name' => $name, 'staff_id' => $staffId]);
+            $request = CommodityRequest::create(['commodity_cycle_id' => $cycle->id, 'member_id' => $member->id, 'salary_deduction_authorized' => true, 'status' => CommodityRequest::STATUS_SUBMITTED]);
+            foreach ([[$zobo, 'Bag', 5000], [$apple, 'Carton', 7000], [$mango, 'Carton', 6000]] as [$item, $unit, $unitPrice]) {
+                $request->lines()->create(['commodity_item_id' => $item->id, 'quantity' => 1, 'unit_basis' => $unit, 'fixed_unit_price' => $unitPrice, 'line_total' => $unitPrice]);
+            }
+            $request->refreshTotals();
+        }
+
+        return [$cycle, $secretary, $storeOfficer];
+    }
+
+    public function test_cycle_and_inventory_pages_list_items_and_members_by_name(): void
+    {
+        [$cycle, $secretary] = $this->cycleWithUnsortedRequests();
+
+        $this->assertSame(['apple Juice — Carton', 'Mango Drink — Carton', 'Zobo Leaves — Bag'],
+            $cycle->demandSummary()->pluck('label')->map(fn ($l) => preg_replace('/ \(.*?\)/', '', $l))->all());
+
+        Livewire::actingAs($secretary)
+            ->test(CycleShow::class, ['cycle' => $cycle])
+            ->assertViewHas('requests', fn ($requests) => $requests->pluck('member.full_name')->all() === ['Aisha Bello', 'musa garba', 'Yakubu Zanna'])
+            ->assertViewHas('cycleItems', fn ($items) => str_starts_with($items->first()->label(), 'apple Juice') && str_starts_with($items->last()->label(), 'Zobo Leaves'))
+            ->assertSeeInOrder(['Aisha Bello', 'musa garba', 'Yakubu Zanna']);
+
+        Livewire::actingAs($secretary)
+            ->test(\App\Livewire\Commodities\Inventory::class, ['cycle' => $cycle->id])
+            ->set('cycleId', $cycle->id)
+            ->assertViewHas('status', function ($rows) {
+                $labels = $rows->pluck('label')->values();
+                $apple = $labels->search(fn ($l) => str_starts_with($l, 'apple Juice'));
+                $zobo = $labels->search(fn ($l) => str_starts_with($l, 'Zobo Leaves'));
+
+                return $apple !== false && $zobo !== false && $apple < $zobo;
+            });
+    }
+
+    public function test_the_request_list_and_stock_sheet_are_printable(): void
+    {
+        [$cycle, $secretary, $storeOfficer] = $this->cycleWithUnsortedRequests();
+
+        Livewire::actingAs($secretary)
+            ->test(CycleShow::class, ['cycle' => $cycle])
+            ->assertSee(route('commodities.cycles.print', $cycle))
+            ->assertSee('Print Request List');
+
+        $this->actingAs($secretary)
+            ->get(route('commodities.cycles.print', $cycle))
+            ->assertOk()
+            ->assertSee('window.print()', false)
+            ->assertSeeInOrder(['Items Requested', 'apple Juice', 'Mango Drink', 'Zobo Leaves', '₦18,000.00'])
+            ->assertSeeInOrder(['Member Requests', 'Aisha Bello', 'FCET-7702', 'musa garba', 'Yakubu Zanna'])
+            ->assertSee('Signature');
+
+        $this->actingAs($storeOfficer)
+            ->get(route('commodities.inventory.print', ['cycle' => $cycle->id]))
+            ->assertOk()
+            ->assertSeeInOrder(['Stock Status', 'apple Juice', 'Mango Drink', 'Zobo Leaves'])
+            ->assertSee('Store Officer');
+
+        // Members can't open either sheet.
+        $member = $this->makeActiveMember();
+        $this->actingAs($member->user)->get(route('commodities.cycles.print', $cycle))->assertForbidden();
+        $this->actingAs($member->user)->get(route('commodities.inventory.print', ['cycle' => $cycle->id]))->assertForbidden();
     }
 }

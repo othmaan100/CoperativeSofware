@@ -962,4 +962,82 @@ class SavingsWithdrawalTest extends TestCase
         $this->assertEquals(5000, (float) $account->fresh()->balance);
         $this->assertSame('deceased', $member->fresh()->status, 'A deceased member\'s status must not be changed by disbursement.');
     }
+
+    public function test_chairman_sees_the_total_amount_requested_awaiting_and_in_history(): void
+    {
+        $chairman = User::factory()->create();
+        $chairman->assignRole('chairman');
+        $regular = SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail();
+
+        $make = function (string $status, float $requested, ?float $approved, int $daysAgo = 0) use ($regular) {
+            $member = $this->makeActiveMember();
+            $account = SavingsAccount::openFor($member, $regular);
+
+            return WithdrawalRequest::create([
+                'member_id' => $member->id,
+                'savings_account_id' => $account->id,
+                'requested_amount' => $requested,
+                'approved_amount' => $approved,
+                'bank_name' => 'Bank',
+                'account_number' => '0123456789',
+                'account_name' => $member->full_name,
+                'status' => $status,
+                'requested_at' => now()->subDays($daysAgo),
+                'treasurer_reviewed_at' => now()->subDays($daysAgo),
+                'chairman_reviewed_at' => in_array($status, ['chairman_authorized', 'chairman_declined', 'disbursed']) ? now()->subDays($daysAgo) : null,
+                'disbursed_at' => $status === 'disbursed' ? now()->subDays($daysAgo) : null,
+            ]);
+        };
+
+        // Awaiting the Chairman: ₦50,000 + ₦30,000 requested; the Treasurer cut one to ₦20,000.
+        $make('treasurer_approved', 50000, 50000);
+        $make('treasurer_approved', 30000, 20000);
+        // Still with the Treasurer: not counted.
+        $make('pending', 99000, null);
+        // History.
+        $make('disbursed', 40000, 40000, 3);
+        $make('chairman_authorized', 15000, 15000, 2);
+        $make('chairman_declined', 25000, 25000, 1);
+
+        Livewire::actingAs($chairman)
+            ->test(WithdrawalsAuthorization::class)
+            ->assertSee('Awaiting Your Authorization')
+            ->assertSee('2 requests')
+            ->assertSeeInOrder(['Total Requested by Members', '₦80,000.00'])
+            ->assertSeeInOrder(['Total Approved by Treasurer', '₦70,000.00'])
+            ->assertSee('The Treasurer adjusted some amounts')
+            ->call('setTab', 'history')
+            ->assertSeeInOrder(['Requests', '3'])
+            ->assertSeeInOrder(['Total Authorized', '55,000.00', '2 requests'])
+            ->assertSeeInOrder(['Authorized, Not Yet Paid', '15,000.00'])
+            ->assertSeeInOrder(['Total Declined', '25,000.00', '1 request'])
+            // The totals follow the date filter.
+            ->set('dateFrom', now()->subDays(1)->format('Y-m-d'))
+            ->assertSeeInOrder(['Total Authorized', '0.00'])
+            ->assertSeeInOrder(['Total Declined', '25,000.00']);
+    }
+
+    public function test_treasurer_withdrawal_list_shows_the_bank_details_given_by_the_member(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        $member = $this->makeActiveMember(['staff_id' => 'FCE100141']);
+        $account = SavingsAccount::openFor($member, SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail());
+
+        WithdrawalRequest::create([
+            'member_id' => $member->id,
+            'savings_account_id' => $account->id,
+            'requested_amount' => 20000,
+            'bank_name' => 'First Bank of Nigeria',
+            'account_number' => '3012345678',
+            'account_name' => 'YUNUSA MOHAMMED MADU',
+            'status' => 'pending',
+            'requested_at' => now(),
+        ]);
+
+        Livewire::actingAs($treasurer)
+            ->test(WithdrawalsReview::class)
+            ->assertSee('Bank Details')
+            ->assertSeeInOrder(['FCE100141', 'Regular Savings', 'First Bank of Nigeria', '3012345678', 'YUNUSA MOHAMMED MADU', '20,000.00']);
+    }
 }

@@ -31,6 +31,45 @@
             </div>
         @endif
 
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            @if ($tab === 'history')
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+                    <p class="text-xs uppercase text-gray-500">Requests</p>
+                    <p class="text-xl font-semibold">{{ number_format($summary->count) }}</p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+                    <p class="text-xs uppercase text-gray-500">Total Authorized</p>
+                    <p class="text-xl font-semibold text-emerald-700">₦{{ number_format((float) $summary->authorized, 2) }}</p>
+                    <p class="text-xs text-gray-500">{{ number_format($summary->authorized_count) }} {{ \Illuminate\Support\Str::plural('request', (int) $summary->authorized_count) }}</p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+                    <p class="text-xs uppercase text-gray-500">Authorized, Not Yet Paid</p>
+                    <p class="text-xl font-semibold">₦{{ number_format((float) $summary->awaiting_payment, 2) }}</p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+                    <p class="text-xs uppercase text-gray-500">Total Declined</p>
+                    <p class="text-xl font-semibold text-red-700">₦{{ number_format((float) $summary->declined, 2) }}</p>
+                    <p class="text-xs text-gray-500">{{ number_format($summary->declined_count) }} {{ \Illuminate\Support\Str::plural('request', (int) $summary->declined_count) }}</p>
+                </div>
+            @else
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+                    <p class="text-xs uppercase text-gray-500">Awaiting Your Authorization</p>
+                    <p class="text-xl font-semibold">{{ number_format($summary->count) }} {{ \Illuminate\Support\Str::plural('request', (int) $summary->count) }}</p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+                    <p class="text-xs uppercase text-gray-500">Total Requested by Members</p>
+                    <p class="text-xl font-semibold">₦{{ number_format((float) $summary->requested, 2) }}</p>
+                </div>
+                <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4" style="grid-column: span 2 / span 2">
+                    <p class="text-xs uppercase text-gray-500">Total Approved by Treasurer (to authorize)</p>
+                    <p class="text-xl font-semibold text-emerald-700">₦{{ number_format((float) $summary->approved, 2) }}</p>
+                    @if ((float) $summary->requested !== (float) $summary->approved)
+                        <p class="text-xs text-gray-500">The Treasurer adjusted some amounts from what members requested.</p>
+                    @endif
+                </div>
+            @endif
+        </div>
+
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
