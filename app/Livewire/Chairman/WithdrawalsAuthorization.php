@@ -8,6 +8,7 @@ use App\Models\WithdrawalCondition;
 use App\Models\WithdrawalRequest;
 use App\Support\WithdrawalsCsv;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -26,6 +27,13 @@ class WithdrawalsAuthorization extends Component
 
     public string $chairman_note = '';
 
+    /** Ticked request ids on the Awaiting Authorization tab. */
+    public array $selected = [];
+
+    public bool $confirmingBatch = false;
+
+    public string $batch_note = '';
+
     public function mount(): void
     {
         abort_unless(Auth::user()->can('chairman_authorize_withdrawal'), 403);
@@ -34,6 +42,8 @@ class WithdrawalsAuthorization extends Component
     public function setTab(string $tab): void
     {
         $this->tab = $tab;
+        $this->selected = [];
+        $this->confirmingBatch = false;
         $this->resetPage();
     }
 
@@ -58,42 +68,197 @@ class WithdrawalsAuthorization extends Component
 
     public function authorize_(): void
     {
-        $request = WithdrawalRequest::with(['account', 'member'])->findOrFail($this->activeId);
+        abort_unless(Auth::user()->can('chairman_authorize_withdrawal'), 403);
 
-        $violations = collect(WithdrawalCondition::evaluate($request->account, (float) $request->approved_amount, $request->id))
-            ->filter(fn ($r) => ! $r['passed'])
-            ->all();
+        $result = $this->authorizeOne((int) $this->activeId, $this->chairman_note);
 
-        $minBalanceViolation = collect($violations)->firstWhere('rule_type', 'minimum_balance');
-
-        if ($minBalanceViolation && ! Auth::user()->hasRole('super_admin')) {
-            $this->addError('chairman_note', $minBalanceViolation['message'].' This cannot be authorized as-is.');
+        if ($result['outcome'] === 'blocked') {
+            $this->addError('chairman_note', $result['reason'].' This cannot be authorized as-is.');
 
             return;
         }
-
-        if (! empty($violations) && blank($this->chairman_note)) {
+        if ($result['outcome'] === 'needs_note') {
             $this->addError('chairman_note', 'Please note why this is authorized despite a rule warning.');
 
             return;
         }
 
-        $request->update([
-            'status' => 'chairman_authorized',
-            'chairman_reviewed_by' => Auth::id(),
-            'chairman_reviewed_at' => now(),
-            'chairman_note' => $this->chairman_note ?: null,
-        ]);
-
-        ActivityLog::record(
-            action: 'savings.withdrawal_authorized',
-            description: "Authorized withdrawal of ₦{$request->approved_amount} for {$request->member->full_name}.",
-            subject: $request->member,
-            properties: ['withdrawal_request_id' => $request->id, 'amount' => (float) $request->approved_amount],
-        );
-
-        session()->flash('status', 'Withdrawal authorized. Awaiting disbursement.');
+        $this->selected = array_values(array_diff($this->selected, [(string) $this->activeId]));
+        session()->flash('status', $result['outcome'] === 'authorized'
+            ? 'Withdrawal authorized. Awaiting disbursement.'
+            : 'This request is no longer awaiting authorization.');
         $this->closeModal();
+    }
+
+    /** Tick or untick every request on the current page. */
+    public function togglePage(array $ids): void
+    {
+        $ids = array_map('strval', $ids);
+
+        $this->selected = count(array_diff($ids, $this->selected)) === 0
+            ? array_values(array_diff($this->selected, $ids))
+            : array_values(array_unique(array_merge($this->selected, $ids)));
+    }
+
+    /** Tick every request awaiting authorization, on every page. */
+    public function selectAllAwaiting(): void
+    {
+        $this->selected = WithdrawalRequest::where('status', 'treasurer_approved')->pluck('id')->map(fn ($id) => (string) $id)->all();
+    }
+
+    public function clearSelection(): void
+    {
+        $this->selected = [];
+        $this->confirmingBatch = false;
+    }
+
+    public function openBatchAuthorize(): void
+    {
+        abort_unless(Auth::user()->can('chairman_authorize_withdrawal'), 403);
+
+        if ($this->selectedAwaiting()->isEmpty()) {
+            $this->selected = [];
+            session()->flash('status', 'Select at least one request awaiting authorization.');
+
+            return;
+        }
+
+        $this->batch_note = '';
+        $this->confirmingBatch = true;
+    }
+
+    public function closeBatchAuthorize(): void
+    {
+        $this->confirmingBatch = false;
+    }
+
+    /**
+     * Authorize every ticked request with the same checks as one at a time.
+     * A request that breaks the minimum balance is held back; one with a rule
+     * warning is authorized only if a note is given. Anything held back stays
+     * ticked so it can be looked at on its own.
+     */
+    public function authorizeSelected(): void
+    {
+        abort_unless(Auth::user()->can('chairman_authorize_withdrawal'), 403);
+        $this->validate(['batch_note' => ['nullable', 'string', 'max:1000']]);
+
+        $done = 0;
+        $total = 0.0;
+        $heldBack = [];
+
+        foreach ($this->selectedAwaiting() as $request) {
+            $result = $this->authorizeOne($request->id, $this->batch_note);
+            if ($result['outcome'] === 'authorized') {
+                $done++;
+                $total += $result['amount'];
+            } elseif (in_array($result['outcome'], ['blocked', 'needs_note'], true)) {
+                $heldBack[] = (string) $request->id;
+            }
+        }
+
+        $message = $done === 0
+            ? 'No withdrawals were authorized.'
+            : "{$done} ".str('withdrawal')->plural($done).' authorized (₦'.number_format($total, 2).') and sent to the Treasurer for disbursement.';
+        if ($heldBack !== []) {
+            $message .= ' '.count($heldBack).' held back because of a withdrawal rule — '.(count($heldBack) === 1 ? 'it is' : 'they are').' still ticked; authorize individually or add a note.';
+        }
+
+        if ($done > 0) {
+            ActivityLog::record(
+                action: 'savings.withdrawals_batch_authorized',
+                description: "Batch authorized {$done} withdrawals totalling ₦".number_format($total, 2).'.',
+                properties: ['count' => $done, 'total' => $total, 'held_back' => count($heldBack), 'note' => $this->batch_note ?: null],
+            );
+        }
+
+        $this->selected = $heldBack;
+        $this->confirmingBatch = false;
+        $this->batch_note = '';
+        session()->flash('status', $message);
+    }
+
+    /** The ticked requests that are still awaiting authorization. */
+    protected function selectedAwaiting()
+    {
+        $ids = array_filter(array_map('intval', $this->selected));
+
+        return $ids === []
+            ? collect()
+            : WithdrawalRequest::with(['member', 'account.product'])
+                ->whereIn('id', $ids)
+                ->where('status', 'treasurer_approved')
+                ->orderBy('id')
+                ->get();
+    }
+
+    /**
+     * The withdrawal rules a request breaks: 'blocked' (minimum balance, which
+     * only a Super Admin may override) and any other warnings.
+     *
+     * @return array{blocked: ?string, warnings: array<int, string>}
+     */
+    public function ruleCheck(WithdrawalRequest $request): array
+    {
+        $violations = collect(WithdrawalCondition::evaluate($request->account, (float) $request->approved_amount, $request->id))
+            ->filter(fn ($r) => ! $r['passed']);
+
+        $minBalance = $violations->firstWhere('rule_type', 'minimum_balance');
+
+        return [
+            'blocked' => $minBalance && ! Auth::user()->hasRole('super_admin') ? $minBalance['message'] : null,
+            'warnings' => $violations->pluck('message')->values()->all(),
+        ];
+    }
+
+    /**
+     * Authorize one request. The row is locked first, so it can't be
+     * authorized twice or after someone else declined it.
+     *
+     * @return array{outcome: string, reason: ?string, amount: float}
+     */
+    protected function authorizeOne(int $id, string $note): array
+    {
+        $note = trim($note);
+
+        $result = DB::transaction(function () use ($id, $note) {
+            $request = WithdrawalRequest::with(['account', 'member'])->lockForUpdate()->find($id);
+
+            if (! $request || $request->status !== 'treasurer_approved') {
+                return ['outcome' => 'not_awaiting', 'reason' => null, 'amount' => 0.0, 'request' => null];
+            }
+
+            $check = $this->ruleCheck($request);
+            if ($check['blocked']) {
+                return ['outcome' => 'blocked', 'reason' => $check['blocked'], 'amount' => 0.0, 'request' => null];
+            }
+            if ($check['warnings'] !== [] && $note === '') {
+                return ['outcome' => 'needs_note', 'reason' => null, 'amount' => 0.0, 'request' => null];
+            }
+
+            $request->update([
+                'status' => 'chairman_authorized',
+                'chairman_reviewed_by' => Auth::id(),
+                'chairman_reviewed_at' => now(),
+                'chairman_note' => $note !== '' ? $note : null,
+            ]);
+
+            return ['outcome' => 'authorized', 'reason' => null, 'amount' => (float) $request->approved_amount, 'request' => $request];
+        });
+
+        if ($result['request']) {
+            $request = $result['request'];
+            ActivityLog::record(
+                action: 'savings.withdrawal_authorized',
+                description: "Authorized withdrawal of ₦{$request->approved_amount} for {$request->member->full_name}.",
+                subject: $request->member,
+                properties: ['withdrawal_request_id' => $request->id, 'amount' => (float) $request->approved_amount],
+            );
+        }
+
+        unset($result['request']);
+
+        return $result;
     }
 
     public function decline(): void
@@ -173,9 +338,16 @@ class WithdrawalsAuthorization extends Component
             SUM(CASE WHEN status = 'chairman_declined' THEN 1 ELSE 0 END) as declined_count
         ")->first();
 
+        $requests = $query->paginate(15);
+        $batch = $this->tab === 'pending' && $this->selected !== [] ? $this->selectedAwaiting() : collect();
+
         return view('livewire.chairman.withdrawals-authorization', [
             'summary' => $summary,
-            'requests' => $query->paginate(15),
+            'requests' => $requests,
+            'pageIds' => $requests->getCollection()->pluck('id')->map(fn ($id) => (string) $id)->all(),
+            'batch' => $batch,
+            'batchTotal' => (float) $batch->sum('approved_amount'),
+            'batchChecks' => $this->confirmingBatch ? $batch->mapWithKeys(fn ($r) => [$r->id => $this->ruleCheck($r)]) : collect(),
             'activeRequest' => $this->activeId ? WithdrawalRequest::with('account')->find($this->activeId) : null,
         ]);
     }

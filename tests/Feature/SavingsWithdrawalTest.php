@@ -1259,4 +1259,104 @@ class SavingsWithdrawalTest extends TestCase
 
         $this->assertSame('chairman_authorized', $a->fresh()->status);
     }
+
+    /** Requests endorsed by the Treasurer and waiting for the Chairman. */
+    protected function endorsedWithdrawals(array $amounts): array
+    {
+        return $this->authorizedWithdrawals($amounts, array_fill(0, count($amounts), ['status' => 'treasurer_approved', 'chairman_reviewed_at' => null]));
+    }
+
+    public function test_chairman_authorizes_several_withdrawals_at_once(): void
+    {
+        $chairman = User::factory()->create();
+        $chairman->assignRole('chairman');
+        [$a, $b, $c] = $this->endorsedWithdrawals([10000, 20000, 30000]);
+
+        $component = Livewire::actingAs($chairman)
+            ->test(WithdrawalsAuthorization::class)
+            ->assertSee('Authorize Selected (0)')
+            ->set('selected', [(string) $a->id, (string) $c->id])
+            ->assertSee('2</span> selected', false)
+            ->assertSee('Authorize Selected (2)')
+            ->call('openBatchAuthorize')
+            ->assertSet('confirmingBatch', true)
+            ->assertSee('Authorize 2 Withdrawals')
+            ->assertSee($a->account_number)
+            ->assertSee($c->account_number)
+            ->assertSee('40,000.00')
+            ->call('authorizeSelected')
+            ->assertSet('confirmingBatch', false)
+            ->assertSet('selected', [])
+            ->assertSee('2 withdrawals authorized')
+            ->assertSee('40,000.00) and sent to the Treasurer for disbursement.');
+
+        foreach ([$a, $c] as $request) {
+            $request->refresh();
+            $this->assertSame('chairman_authorized', $request->status);
+            $this->assertSame($chairman->id, $request->chairman_reviewed_by);
+            $this->assertNotNull($request->chairman_reviewed_at);
+        }
+        $this->assertSame('treasurer_approved', $b->fresh()->status);
+        // Authorizing doesn't pay anything out — that is still the Treasurer's step.
+        $this->assertEquals(100000, (float) $a->account->fresh()->balance);
+        $this->assertSame(2, \App\Models\ActivityLog::where('action', 'savings.withdrawal_authorized')->count());
+        $this->assertSame(1, \App\Models\ActivityLog::where('action', 'savings.withdrawals_batch_authorized')->count());
+
+        // The History tab has no checkboxes.
+        $component->call('setTab', 'history')->assertDontSee('Authorize Selected');
+    }
+
+    public function test_batch_authorization_applies_the_withdrawal_rules(): void
+    {
+        $regular = SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail();
+        \App\Models\WithdrawalCondition::create(['savings_product_id' => $regular->id, 'rule_type' => 'max_withdrawal_pct_of_balance', 'value' => '50', 'is_active' => true]);
+        $chairman = User::factory()->create();
+        $chairman->assignRole('chairman');
+        // Each account holds 100,000: 98,000 leaves less than the 5,000 minimum; 60,000 is over 50%.
+        [$ok, $blocked, $warned] = $this->endorsedWithdrawals([10000, 98000, 60000]);
+
+        $component = Livewire::actingAs($chairman)
+            ->test(WithdrawalsAuthorization::class)
+            ->call('selectAllAwaiting')
+            ->assertSee('Authorize Selected (3)')
+            ->call('openBatchAuthorize')
+            ->assertSee('Will be held back')
+            ->assertSee('Rule warning')
+            ->call('authorizeSelected');
+
+        $this->assertSame('chairman_authorized', $ok->fresh()->status);
+        $this->assertSame('treasurer_approved', $blocked->fresh()->status);
+        $this->assertSame('treasurer_approved', $warned->fresh()->status);
+        $component->assertSee('2 held back because of a withdrawal rule')->assertSet('selected', [(string) $blocked->id, (string) $warned->id]);
+
+        // With a note, the warned request goes through; the minimum balance never does.
+        $component->call('openBatchAuthorize')
+            ->set('batch_note', 'Approved by the committee.')
+            ->call('authorizeSelected')
+            ->assertSet('selected', [(string) $blocked->id]);
+
+        $this->assertSame('chairman_authorized', $warned->fresh()->status);
+        $this->assertSame('Approved by the committee.', $warned->fresh()->chairman_note);
+        $this->assertSame('treasurer_approved', $blocked->fresh()->status);
+    }
+
+    public function test_batch_authorization_skips_a_request_no_longer_awaiting(): void
+    {
+        $chairman = User::factory()->create();
+        $chairman->assignRole('chairman');
+        [$a, $b] = $this->endorsedWithdrawals([10000, 20000]);
+
+        $component = Livewire::actingAs($chairman)
+            ->test(WithdrawalsAuthorization::class)
+            ->set('selected', [(string) $a->id, (string) $b->id])
+            ->call('openBatchAuthorize');
+
+        $b->update(['status' => 'chairman_declined', 'chairman_note' => 'Declined elsewhere']);
+
+        $component->call('authorizeSelected');
+
+        $this->assertSame('chairman_authorized', $a->fresh()->status);
+        $this->assertSame('chairman_declined', $b->fresh()->status);
+        $component->assertSee('1 withdrawal authorized')->assertSee('10,000.00) and sent to the Treasurer');
+    }
 }

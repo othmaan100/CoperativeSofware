@@ -71,10 +71,33 @@
             @endif
         </div>
 
+        @php($selecting = $tab === 'pending')
+
+        @if ($selecting && (int) $summary->count > 0)
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 flex flex-wrap items-center gap-3 text-sm">
+                @if ($batch->isNotEmpty())
+                    <p><span class="font-semibold">{{ $batch->count() }}</span> selected — total <span class="font-semibold">₦{{ number_format($batchTotal, 2) }}</span></p>
+                    <button type="button" wire:click="clearSelection" class="text-gray-600 hover:underline">Clear selection</button>
+                @else
+                    <p class="text-gray-500">Tick requests to authorize several at once, or use <span class="font-medium">Authorize</span> on a single row.</p>
+                @endif
+                @if ($batch->count() < (int) $summary->count)
+                    <button type="button" wire:click="selectAllAwaiting" class="text-emerald-700 hover:underline">Select all {{ (int) $summary->count }} awaiting authorization</button>
+                @endif
+                <x-primary-button wire:click="openBatchAuthorize" class="ml-auto" :disabled="$batch->isEmpty()">Authorize Selected ({{ $batch->count() }})</x-primary-button>
+            </div>
+        @endif
+
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        @if ($selecting)
+                            <th class="px-4 py-3">
+                                <input type="checkbox" aria-label="Select all on this page" class="rounded border-gray-300 text-emerald-600" style="width: 20px; height: 20px"
+                                    wire:click="togglePage(@js($pageIds))" @checked($pageIds !== [] && count(array_diff($pageIds, $selected)) === 0)>
+                            </th>
+                        @endif
                         <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Staff No.</th>
@@ -90,7 +113,13 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $req)
-                        <tr wire:key="wda-{{ $req->id }}">
+                        <tr wire:key="wda-{{ $req->id }}" class="{{ in_array((string) $req->id, $selected, true) ? 'bg-emerald-50 dark:bg-gray-700' : '' }}">
+                            @if ($selecting)
+                                <td class="px-4 py-3">
+                                    <input type="checkbox" value="{{ $req->id }}" wire:model.live="selected" aria-label="Select {{ $req->member->full_name }}"
+                                        class="rounded border-gray-300 text-emerald-600" style="width: 20px; height: 20px">
+                                </td>
+                            @endif
                             <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">
                                 {{ $req->member->full_name }}
@@ -138,7 +167,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="11" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
+                        <tr><td colspan="{{ $selecting ? 12 : 11 }}" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -146,6 +175,71 @@
 
         {{ $requests->links() }}
     </div>
+
+    @if ($confirmingBatch && $batch->isNotEmpty())
+        @php($flagged = $batchChecks->filter(fn ($c) => $c['blocked'] || $c['warnings'] !== []))
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6">
+                <h3 class="font-semibold text-lg mb-1">Authorize {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Withdrawal', $batch->count()) }}</h3>
+                <p class="text-sm text-gray-500 mb-4">Each request below goes to the Treasurer for disbursement, exactly as if authorized one at a time. Payment is still made by the Treasurer.</p>
+
+                <div class="overflow-x-auto overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-md" style="max-height: 50vh">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
+                            <tr>
+                                <th class="px-3 py-2">S/N</th>
+                                <th class="px-3 py-2">Member</th>
+                                <th class="px-3 py-2">Bank Details</th>
+                                <th class="px-3 py-2 text-right">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                            @foreach ($batch as $item)
+                                @php($check = $batchChecks[$item->id] ?? ['blocked' => null, 'warnings' => []])
+                                <tr wire:key="batch-{{ $item->id }}">
+                                    <td class="px-3 py-2 text-gray-500">{{ $loop->iteration }}</td>
+                                    <td class="px-3 py-2">
+                                        {{ $item->member->full_name }} <span class="font-mono text-xs text-gray-500">{{ $item->member->staff_id }}</span>
+                                        @if ($item->isComplete())
+                                            <span class="block text-xs text-red-600">Complete withdrawal{{ $item->isForNextOfKin() ? ' — Next of Kin' : '' }}</span>
+                                        @endif
+                                        @if ($check['blocked'])
+                                            <span class="block text-xs text-red-700">Will be held back: {{ $check['blocked'] }}</span>
+                                        @elseif ($check['warnings'] !== [])
+                                            <span class="block text-xs text-amber-700">Rule warning: {{ implode(' ', $check['warnings']) }}</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-2 whitespace-nowrap">{{ $item->bank_name }} · <span class="font-mono">{{ $item->account_number }}</span><span class="block text-xs text-gray-500">{{ $item->account_name }}</span></td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap">₦{{ number_format((float) $item->approved_amount, 2) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot>
+                            <tr class="font-semibold border-t-2 border-gray-200 dark:border-gray-700">
+                                <td colspan="3" class="px-3 py-2">Total</td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap">₦{{ number_format($batchTotal, 2) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                @if ($flagged->isNotEmpty())
+                    <p class="text-sm text-amber-700 mt-3">{{ $flagged->count() }} {{ \Illuminate\Support\Str::plural('request', $flagged->count()) }} {{ $flagged->count() === 1 ? 'breaks' : 'break' }} a withdrawal rule. Minimum-balance breaches are always held back; others are authorized only if you give a note below.</p>
+                @endif
+
+                <div class="mt-4">
+                    <x-input-label for="batch_note" value="Note (optional — required to authorize requests with a rule warning)" />
+                    <textarea id="batch_note" wire:model="batch_note" rows="2" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm"></textarea>
+                    <x-input-error :messages="$errors->get('batch_note')" class="mt-1" />
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <x-secondary-button wire:click="closeBatchAuthorize">Cancel</x-secondary-button>
+                    <x-primary-button wire:click="authorizeSelected" wire:loading.attr="disabled">Confirm Authorization of ₦{{ number_format($batchTotal, 2) }}</x-primary-button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     @if ($activeRequest && $mode === 'authorize')
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
