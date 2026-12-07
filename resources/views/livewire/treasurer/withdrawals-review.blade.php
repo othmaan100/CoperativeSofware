@@ -32,7 +32,7 @@
             </div>
         @endif
 
-        @php($selecting = $tab === 'disbursement' && $canDisburse)
+        @php($selecting = ($tab === 'disbursement' && $canDisburse) || $tab === 'pending')
 
         @if ($selecting && $awaitingCount > 0)
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 flex flex-wrap items-center gap-3 text-sm">
@@ -40,12 +40,20 @@
                     <p><span class="font-semibold">{{ $batch->count() }}</span> selected — total <span class="font-semibold">₦{{ number_format($batchTotal, 2) }}</span></p>
                     <button type="button" wire:click="clearSelection" class="text-gray-600 hover:underline">Clear selection</button>
                 @else
-                    <p class="text-gray-500">Tick requests to disburse several at once, or use <span class="font-medium">Mark Disbursed</span> on a single row.</p>
+                    @if ($tab === 'pending')
+                        <p class="text-gray-500">Tick requests to reject several at once with one reason. Review each request on its own to endorse it.</p>
+                    @else
+                        <p class="text-gray-500">Tick requests to disburse several at once, or use <span class="font-medium">Mark Disbursed</span> on a single row.</p>
+                    @endif
                 @endif
                 @if ($batch->count() < $awaitingCount)
-                    <button type="button" wire:click="selectAllAwaiting" class="text-emerald-700 hover:underline">Select all {{ $awaitingCount }} awaiting disbursement</button>
+                    <button type="button" wire:click="selectAllAwaiting" class="text-emerald-700 hover:underline">Select all {{ $awaitingCount }} {{ $tab === 'pending' ? 'pending review' : 'awaiting disbursement' }}</button>
                 @endif
-                <x-primary-button wire:click="openBatchDisburse" class="ml-auto" :disabled="$batch->isEmpty()">Disburse Selected ({{ $batch->count() }})</x-primary-button>
+                @if ($tab === 'pending')
+                    <x-danger-button wire:click="openBatchReject" class="ml-auto" :disabled="$batch->isEmpty()">Reject Selected ({{ $batch->count() }})</x-danger-button>
+                @else
+                    <x-primary-button wire:click="openBatchDisburse" class="ml-auto" :disabled="$batch->isEmpty()">Disburse Selected ({{ $batch->count() }})</x-primary-button>
+                @endif
             </div>
         @endif
 
@@ -133,10 +141,17 @@
     </div>
 
     @if ($confirmingBatch && $batch->isNotEmpty())
+        @php($rejecting = $batchAction === 'reject')
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6">
-                <h3 class="font-semibold text-lg mb-1">Disburse {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Withdrawal', $batch->count()) }}</h3>
-                <p class="text-sm text-gray-500 mb-4">Confirm the funds below have been paid. Each request is posted to the member's savings ledger and the member is notified. Complete withdrawals suspend the membership, as with a single disbursement.</p>
+                <h3 class="font-semibold text-lg mb-1">{{ $rejecting ? 'Reject' : 'Disburse' }} {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Withdrawal', $batch->count()) }}</h3>
+                <p class="text-sm text-gray-500 mb-4">
+                    @if ($rejecting)
+                        Each request below will be rejected with the reason you give, which the member will see. Nothing is paid out.
+                    @else
+                        Confirm the funds below have been paid. Each request is posted to the member's savings ledger and the member is notified. Complete withdrawals suspend the membership, as with a single disbursement.
+                    @endif
+                </p>
 
                 <div class="overflow-x-auto overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-md" style="max-height: 50vh">
                     <table class="min-w-full text-sm">
@@ -159,7 +174,7 @@
                                         @endif
                                     </td>
                                     <td class="px-3 py-2 whitespace-nowrap">{{ $item->bank_name }} · <span class="font-mono">{{ $item->account_number }}</span><span class="block text-xs text-gray-500">{{ $item->account_name }}</span></td>
-                                    <td class="px-3 py-2 text-right whitespace-nowrap">₦{{ number_format((float) $item->approved_amount, 2) }}</td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap">₦{{ number_format((float) ($item->approved_amount ?? $item->requested_amount), 2) }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -172,9 +187,21 @@
                     </table>
                 </div>
 
+                @if ($rejecting)
+                    <div class="mt-4">
+                        <x-input-label for="batch_note" value="Reason for rejecting (required)" />
+                        <textarea id="batch_note" wire:model="batch_note" rows="2" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm"></textarea>
+                        <x-input-error :messages="$errors->get('batch_note')" class="mt-1" />
+                    </div>
+                @endif
+
                 <div class="flex justify-end gap-2 mt-6">
                     <x-secondary-button wire:click="closeBatchDisburse">Cancel</x-secondary-button>
-                    <x-primary-button wire:click="disburseSelected" wire:loading.attr="disabled">Confirm Disbursement of ₦{{ number_format($batchTotal, 2) }}</x-primary-button>
+                    @if ($rejecting)
+                        <x-danger-button wire:click="rejectSelected" wire:loading.attr="disabled">Reject {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Request', $batch->count()) }}</x-danger-button>
+                    @else
+                        <x-primary-button wire:click="disburseSelected" wire:loading.attr="disabled">Confirm Disbursement of ₦{{ number_format($batchTotal, 2) }}</x-primary-button>
+                    @endif
                 </div>
             </div>
         </div>

@@ -1404,4 +1404,57 @@ class SavingsWithdrawalTest extends TestCase
         $component->call('openDecline', $b->id)->set('chairman_note', 'Duplicate request')->call('decline')->assertSee('Withdrawal declined.');
         $this->assertSame('chairman_declined', $b->fresh()->status);
     }
+
+    public function test_treasurer_rejects_several_pending_withdrawals_at_once_with_one_reason(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        [$a, $b, $c] = $this->authorizedWithdrawals([10000, 20000, 30000], array_fill(0, 3, [
+            'status' => 'pending', 'approved_amount' => null, 'treasurer_reviewed_at' => null, 'chairman_reviewed_at' => null,
+        ]));
+
+        $component = Livewire::actingAs($treasurer)
+            ->test(WithdrawalsReview::class)
+            ->assertSee('Reject Selected (0)')
+            ->assertDontSee('Disburse Selected')
+            ->set('selected', [(string) $a->id, (string) $c->id])
+            ->assertSee('Reject Selected (2)')
+            ->assertSee('40,000.00')
+            ->call('openBatchReject')
+            ->assertSet('batchAction', 'reject')
+            ->assertSee('Reject 2 Withdrawals')
+            ->assertSee('Reason for rejecting (required)')
+            ->assertSee($c->account_number)
+            ->call('rejectSelected')
+            ->assertHasErrors('batch_note');
+
+        $this->assertSame('pending', $a->fresh()->status, 'Nothing is rejected without a reason.');
+
+        // A request endorsed in the meantime is left alone.
+        $c->update(['status' => 'treasurer_approved', 'approved_amount' => 30000]);
+
+        $component->set('batch_note', 'Your savings are committed to a loan.')
+            ->call('rejectSelected')
+            ->assertSet('confirmingBatch', false)
+            ->assertSet('selected', [])
+            ->assertSee('1 withdrawal request rejected');
+
+        $a->refresh();
+        $this->assertSame('treasurer_rejected', $a->status);
+        $this->assertSame('Your savings are committed to a loan.', $a->treasurer_note);
+        $this->assertSame($treasurer->id, $a->treasurer_reviewed_by);
+        $this->assertSame('pending', $b->fresh()->status);
+        $this->assertSame('treasurer_approved', $c->fresh()->status);
+        $this->assertTrue(\App\Models\ActivityLog::where('action', 'savings.withdrawals_batch_rejected')->exists());
+
+        // Select all ticks every pending request; single reject still works.
+        $component->call('selectAllAwaiting')->assertSet('selected', [(string) $b->id])
+            ->call('openReject', $b->id)->set('treasurer_note', 'Duplicate')->call('reject')
+            ->assertSee('Withdrawal request rejected.')
+            ->assertSet('selected', []);
+        $this->assertSame('treasurer_rejected', $b->fresh()->status);
+
+        // The disbursement tab's batch is untouched by this.
+        $component->call('setTab', 'disbursement')->assertDontSee('Reject Selected');
+    }
 }

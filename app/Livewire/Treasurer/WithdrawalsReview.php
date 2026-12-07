@@ -35,6 +35,11 @@ class WithdrawalsReview extends Component
 
     public bool $confirmingBatch = false;
 
+    /** What the batch window does: 'disburse' or 'reject'. */
+    public string $batchAction = 'disburse';
+
+    public string $batch_note = '';
+
     public function mount(): void
     {
         abort_unless(Auth::user()->can('treasurer_review_withdrawal'), 403);
@@ -124,22 +129,10 @@ class WithdrawalsReview extends Component
     {
         $this->validate(['treasurer_note' => ['required', 'string']]);
 
-        $request = WithdrawalRequest::with('member')->findOrFail($this->activeId);
-        $request->update([
-            'status' => 'treasurer_rejected',
-            'treasurer_reviewed_by' => Auth::id(),
-            'treasurer_reviewed_at' => now(),
-            'treasurer_note' => $this->treasurer_note,
-        ]);
+        $rejected = $this->rejectOne((int) $this->activeId, $this->treasurer_note) !== null;
 
-        ActivityLog::record(
-            action: 'savings.withdrawal_rejected',
-            description: "Rejected withdrawal request for {$request->member->full_name}.",
-            subject: $request->member,
-            properties: ['withdrawal_request_id' => $request->id, 'reason' => $this->treasurer_note],
-        );
-
-        session()->flash('status', 'Withdrawal request rejected.');
+        $this->selected = array_values(array_diff($this->selected, [(string) $this->activeId]));
+        session()->flash('status', $rejected ? 'Withdrawal request rejected.' : 'This request is no longer pending review.');
         $this->closeModal();
     }
 
@@ -165,10 +158,10 @@ class WithdrawalsReview extends Component
             : array_values(array_unique(array_merge($this->selected, $ids)));
     }
 
-    /** Tick every request awaiting disbursement, on every page. */
+    /** Tick every request in the current tab (pending review or awaiting disbursement), on every page. */
     public function selectAllAwaiting(): void
     {
-        $this->selected = WithdrawalRequest::where('status', 'chairman_authorized')->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->selected = WithdrawalRequest::where('status', $this->batchStatus())->pluck('id')->map(fn ($id) => (string) $id)->all();
     }
 
     public function clearSelection(): void
@@ -181,19 +174,113 @@ class WithdrawalsReview extends Component
     {
         abort_unless(Auth::user()->can('disburse_withdrawal'), 403);
 
-        if ($this->selectedAwaiting()->isEmpty()) {
+        if ($this->selectedAwaiting('chairman_authorized')->isEmpty()) {
             $this->selected = [];
             session()->flash('status', 'Select at least one request awaiting disbursement.');
 
             return;
         }
 
+        $this->batchAction = 'disburse';
         $this->confirmingBatch = true;
     }
 
     public function closeBatchDisburse(): void
     {
         $this->confirmingBatch = false;
+    }
+
+    public function openBatchReject(): void
+    {
+        if ($this->selectedAwaiting('pending')->isEmpty()) {
+            $this->selected = [];
+            session()->flash('status', 'Select at least one request pending review.');
+
+            return;
+        }
+
+        $this->batch_note = '';
+        $this->batchAction = 'reject';
+        $this->resetErrorBag();
+        $this->confirmingBatch = true;
+    }
+
+    /**
+     * Reject every ticked pending request with one reason, which each member
+     * sees on their request. A request already reviewed is skipped.
+     */
+    public function rejectSelected(): void
+    {
+        $this->validate(
+            ['batch_note' => ['required', 'string', 'max:1000']],
+            ['batch_note.required' => 'Give the reason for rejecting these requests.'],
+        );
+
+        $done = 0;
+        $total = 0.0;
+        foreach ($this->selectedAwaiting('pending') as $request) {
+            if (($amount = $this->rejectOne($request->id, $this->batch_note)) !== null) {
+                $done++;
+                $total += $amount;
+            }
+        }
+
+        if ($done > 0) {
+            ActivityLog::record(
+                action: 'savings.withdrawals_batch_rejected',
+                description: "Batch rejected {$done} withdrawal requests totalling ₦".number_format($total, 2).'.',
+                properties: ['count' => $done, 'total' => $total, 'reason' => $this->batch_note],
+            );
+        }
+
+        $this->selected = [];
+        $this->confirmingBatch = false;
+        $this->batch_note = '';
+        session()->flash('status', $done === 0
+            ? 'No withdrawal requests were rejected.'
+            : "{$done} withdrawal ".str('request')->plural($done).' rejected (₦'.number_format($total, 2).').');
+    }
+
+    /**
+     * Reject one pending request, locking it first so it can't be rejected
+     * after it was endorsed elsewhere. Returns the amount requested, or null.
+     */
+    protected function rejectOne(int $id, string $reason): ?float
+    {
+        $request = DB::transaction(function () use ($id, $reason) {
+            $request = WithdrawalRequest::with('member')->lockForUpdate()->find($id);
+            if (! $request || $request->status !== 'pending') {
+                return null;
+            }
+
+            $request->update([
+                'status' => 'treasurer_rejected',
+                'treasurer_reviewed_by' => Auth::id(),
+                'treasurer_reviewed_at' => now(),
+                'treasurer_note' => trim($reason),
+            ]);
+
+            return $request;
+        });
+
+        if (! $request) {
+            return null;
+        }
+
+        ActivityLog::record(
+            action: 'savings.withdrawal_rejected',
+            description: "Rejected withdrawal request for {$request->member->full_name}.",
+            subject: $request->member,
+            properties: ['withdrawal_request_id' => $request->id, 'reason' => trim($reason)],
+        );
+
+        return (float) $request->requested_amount;
+    }
+
+    /** The status a request must have to be ticked on the current tab. */
+    protected function batchStatus(): string
+    {
+        return $this->tab === 'disbursement' ? 'chairman_authorized' : 'pending';
     }
 
     /**
@@ -210,7 +297,7 @@ class WithdrawalsReview extends Component
         $suspended = 0;
         $skipped = 0;
 
-        foreach ($this->selectedAwaiting() as $request) {
+        foreach ($this->selectedAwaiting('chairman_authorized') as $request) {
             $result = $this->disburseOne($request->id);
             if ($result === null) {
                 $skipped++;
@@ -247,8 +334,8 @@ class WithdrawalsReview extends Component
         session()->flash('status', $message);
     }
 
-    /** The ticked requests that are still awaiting disbursement. */
-    protected function selectedAwaiting()
+    /** The ticked requests that still have the given status (by default, the current tab's). */
+    protected function selectedAwaiting(?string $status = null)
     {
         $ids = array_filter(array_map('intval', $this->selected));
 
@@ -256,7 +343,7 @@ class WithdrawalsReview extends Component
             ? collect()
             : WithdrawalRequest::with(['member', 'account.product'])
                 ->whereIn('id', $ids)
-                ->where('status', 'chairman_authorized')
+                ->where('status', $status ?? $this->batchStatus())
                 ->orderBy('id')
                 ->get();
     }
@@ -380,15 +467,15 @@ class WithdrawalsReview extends Component
     public function render()
     {
         $requests = $this->filteredQuery()->paginate(15);
-        $batch = $this->tab === 'disbursement' && $this->selected !== [] ? $this->selectedAwaiting() : collect();
+        $batch = in_array($this->tab, ['pending', 'disbursement'], true) && $this->selected !== [] ? $this->selectedAwaiting() : collect();
 
         return view('livewire.treasurer.withdrawals-review', [
             'requests' => $requests,
             'canDisburse' => Auth::user()->can('disburse_withdrawal'),
             'pageIds' => $requests->getCollection()->pluck('id')->map(fn ($id) => (string) $id)->all(),
             'batch' => $batch,
-            'batchTotal' => (float) $batch->sum('approved_amount'),
-            'awaitingCount' => $this->tab === 'disbursement' ? $requests->total() : 0,
+            'batchTotal' => (float) $batch->sum(fn ($r) => (float) ($r->approved_amount ?? $r->requested_amount)),
+            'awaitingCount' => $this->tab !== 'history' ? $requests->total() : 0,
             'activeRequest' => $this->activeId ? WithdrawalRequest::with('account')->find($this->activeId) : null,
         ]);
     }
