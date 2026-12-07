@@ -1141,4 +1141,122 @@ class SavingsWithdrawalTest extends TestCase
         $treasurer->assignRole('treasurer');
         Livewire::actingAs($treasurer)->test(WithdrawalsAuthorization::class)->assertForbidden();
     }
+
+    /** Authorized withdrawals ready to pay, each from a member with ₦100,000 saved. */
+    protected function authorizedWithdrawals(array $amounts, array $overrides = []): array
+    {
+        $regular = SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail();
+        $requests = [];
+
+        foreach ($amounts as $i => $amount) {
+            $member = $this->makeActiveMember();
+            $account = SavingsAccount::openFor($member, $regular);
+            $account->recordTransaction(type: 'opening_balance', amount: 100000, description: 'Opening', postedBy: null);
+
+            $requests[] = WithdrawalRequest::create(array_merge([
+                'member_id' => $member->id,
+                'savings_account_id' => $account->id,
+                'requested_amount' => $amount,
+                'approved_amount' => $amount,
+                'bank_name' => 'Zenith Bank',
+                'account_number' => '01234567'.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
+                'account_name' => $member->full_name,
+                'status' => 'chairman_authorized',
+                'requested_at' => now(),
+                'treasurer_reviewed_at' => now(),
+                'chairman_reviewed_at' => now(),
+            ], $overrides[$i] ?? []));
+        }
+
+        return $requests;
+    }
+
+    public function test_treasurer_disburses_several_withdrawals_at_once(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        [$a, $b, $c] = $this->authorizedWithdrawals([10000, 20000, 30000], [2 => ['type' => 'complete']]);
+
+        $component = Livewire::actingAs($treasurer)
+            ->test(WithdrawalsReview::class)
+            ->call('setTab', 'disbursement')
+            ->assertSee('Disburse Selected (0)')
+            ->set('selected', [(string) $a->id, (string) $c->id])
+            ->assertSee('2</span> selected', false)
+            ->assertSee('40,000.00')
+            ->call('openBatchDisburse')
+            ->assertSet('confirmingBatch', true)
+            ->assertSee('Disburse 2 Withdrawals')
+            ->assertSee('Complete withdrawal')
+            ->call('disburseSelected')
+            ->assertSet('selected', [])
+            ->assertSee('2 withdrawals disbursed')
+            ->assertSee('1 member suspended after a complete withdrawal.');
+
+        $this->assertSame('disbursed', $a->fresh()->status);
+        $this->assertSame('disbursed', $c->fresh()->status);
+        $this->assertSame('chairman_authorized', $b->fresh()->status, 'Unticked requests are left alone.');
+        $this->assertEquals(90000, (float) $a->account->fresh()->balance);
+        $this->assertSame(1, SavingsTransaction::where('withdrawal_request_id', $a->id)->count());
+        $this->assertSame('suspended', $c->member->fresh()->status);
+        \Illuminate\Support\Facades\Notification::assertSentTo($a->member->user, \App\Notifications\SavingsWithdrawalDisbursedNotification::class);
+        $this->assertTrue(\App\Models\ActivityLog::where('action', 'savings.withdrawals_batch_disbursed')->exists());
+
+        // A single row can still be disbursed on its own.
+        $component->call('disburse', $b->id)->assertSee('Withdrawal marked as disbursed');
+        $this->assertSame('disbursed', $b->fresh()->status);
+    }
+
+    public function test_select_all_and_a_request_is_never_paid_twice(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        [$a, $b] = $this->authorizedWithdrawals([10000, 20000]);
+
+        $component = Livewire::actingAs($treasurer)
+            ->test(WithdrawalsReview::class)
+            ->call('setTab', 'disbursement')
+            ->call('selectAllAwaiting')
+            ->assertSet('selected', [(string) $a->id, (string) $b->id]);
+
+        // Someone else pays one of them in the meantime.
+        Livewire::actingAs($treasurer)->test(WithdrawalsReview::class)->call('disburse', $a->id);
+
+        $component->call('disburseSelected')
+            ->assertSee('1 withdrawal disbursed')
+            ->assertSee('1 skipped because it was no longer awaiting disbursement.');
+
+        $this->assertSame(1, SavingsTransaction::where('withdrawal_request_id', $a->id)->count(), 'Paid once only.');
+        $this->assertSame(1, SavingsTransaction::where('withdrawal_request_id', $b->id)->count());
+
+        // Ticking the page twice unticks it; changing tab clears the selection.
+        $component->call('togglePage', [$a->id, $b->id])
+            ->assertSet('selected', [(string) $a->id, (string) $b->id])
+            ->call('togglePage', [$a->id, $b->id])
+            ->assertSet('selected', [])
+            ->set('selected', [(string) $a->id])
+            ->call('setTab', 'history')
+            ->assertSet('selected', []);
+    }
+
+    public function test_batch_disbursement_needs_the_disburse_permission(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        $treasurer->revokePermissionTo('disburse_withdrawal');
+        $treasurer->roles->each(fn ($role) => $role->revokePermissionTo('disburse_withdrawal'));
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        [$a] = $this->authorizedWithdrawals([10000]);
+
+        Livewire::actingAs($treasurer->fresh())
+            ->test(WithdrawalsReview::class)
+            ->call('setTab', 'disbursement')
+            ->assertDontSee('Disburse Selected')
+            ->set('selected', [(string) $a->id])
+            ->call('disburseSelected')
+            ->assertForbidden();
+
+        $this->assertSame('chairman_authorized', $a->fresh()->status);
+    }
 }

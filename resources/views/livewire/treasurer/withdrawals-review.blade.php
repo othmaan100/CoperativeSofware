@@ -32,10 +32,33 @@
             </div>
         @endif
 
+        @php($selecting = $tab === 'disbursement' && $canDisburse)
+
+        @if ($selecting && $awaitingCount > 0)
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 flex flex-wrap items-center gap-3 text-sm">
+                @if ($batch->isNotEmpty())
+                    <p><span class="font-semibold">{{ $batch->count() }}</span> selected — total <span class="font-semibold">₦{{ number_format($batchTotal, 2) }}</span></p>
+                    <button type="button" wire:click="clearSelection" class="text-gray-600 hover:underline">Clear selection</button>
+                @else
+                    <p class="text-gray-500">Tick requests to disburse several at once, or use <span class="font-medium">Mark Disbursed</span> on a single row.</p>
+                @endif
+                @if ($batch->count() < $awaitingCount)
+                    <button type="button" wire:click="selectAllAwaiting" class="text-emerald-700 hover:underline">Select all {{ $awaitingCount }} awaiting disbursement</button>
+                @endif
+                <x-primary-button wire:click="openBatchDisburse" class="ml-auto" :disabled="$batch->isEmpty()">Disburse Selected ({{ $batch->count() }})</x-primary-button>
+            </div>
+        @endif
+
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        @if ($selecting)
+                            <th class="px-4 py-3">
+                                <input type="checkbox" aria-label="Select all on this page" class="rounded border-gray-300 text-emerald-600" style="width: 20px; height: 20px"
+                                    wire:click="togglePage(@js($pageIds))" @checked($pageIds !== [] && count(array_diff($pageIds, $selected)) === 0)>
+                            </th>
+                        @endif
                         <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Staff No.</th>
@@ -51,7 +74,13 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $req)
-                        <tr wire:key="wd-{{ $req->id }}">
+                        <tr wire:key="wd-{{ $req->id }}" class="{{ in_array((string) $req->id, $selected, true) ? 'bg-emerald-50 dark:bg-gray-700' : '' }}">
+                            @if ($selecting)
+                                <td class="px-4 py-3">
+                                    <input type="checkbox" value="{{ $req->id }}" wire:model.live="selected" aria-label="Select {{ $req->member->full_name }}"
+                                        class="rounded border-gray-300 text-emerald-600" style="width: 20px; height: 20px">
+                                </td>
+                            @endif
                             <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">
                                 {{ $req->member->full_name }}
@@ -94,7 +123,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="11" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
+                        <tr><td colspan="{{ $selecting ? 12 : 11 }}" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -102,6 +131,54 @@
 
         {{ $requests->links() }}
     </div>
+
+    @if ($confirmingBatch && $batch->isNotEmpty())
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6">
+                <h3 class="font-semibold text-lg mb-1">Disburse {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Withdrawal', $batch->count()) }}</h3>
+                <p class="text-sm text-gray-500 mb-4">Confirm the funds below have been paid. Each request is posted to the member's savings ledger and the member is notified. Complete withdrawals suspend the membership, as with a single disbursement.</p>
+
+                <div class="overflow-x-auto overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-md" style="max-height: 50vh">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
+                            <tr>
+                                <th class="px-3 py-2">S/N</th>
+                                <th class="px-3 py-2">Member</th>
+                                <th class="px-3 py-2">Bank Details</th>
+                                <th class="px-3 py-2 text-right">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                            @foreach ($batch as $item)
+                                <tr wire:key="batch-{{ $item->id }}">
+                                    <td class="px-3 py-2 text-gray-500">{{ $loop->iteration }}</td>
+                                    <td class="px-3 py-2">
+                                        {{ $item->member->full_name }} <span class="font-mono text-xs text-gray-500">{{ $item->member->staff_id }}</span>
+                                        @if ($item->isComplete())
+                                            <span class="block text-xs text-red-600">Complete withdrawal{{ $item->isForNextOfKin() ? ' — Next of Kin' : '' }}</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-2 whitespace-nowrap">{{ $item->bank_name }} · <span class="font-mono">{{ $item->account_number }}</span><span class="block text-xs text-gray-500">{{ $item->account_name }}</span></td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap">₦{{ number_format((float) $item->approved_amount, 2) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot>
+                            <tr class="font-semibold border-t-2 border-gray-200 dark:border-gray-700">
+                                <td colspan="3" class="px-3 py-2">Total</td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap">₦{{ number_format($batchTotal, 2) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <x-secondary-button wire:click="closeBatchDisburse">Cancel</x-secondary-button>
+                    <x-primary-button wire:click="disburseSelected" wire:loading.attr="disabled">Confirm Disbursement of ₦{{ number_format($batchTotal, 2) }}</x-primary-button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     @if ($activeRequest && $mode === 'review')
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
