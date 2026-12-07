@@ -1359,4 +1359,49 @@ class SavingsWithdrawalTest extends TestCase
         $this->assertSame('chairman_declined', $b->fresh()->status);
         $component->assertSee('1 withdrawal authorized')->assertSee('10,000.00) and sent to the Treasurer');
     }
+
+    public function test_chairman_declines_several_withdrawals_at_once_with_one_reason(): void
+    {
+        $chairman = User::factory()->create();
+        $chairman->assignRole('chairman');
+        [$a, $b, $c] = $this->endorsedWithdrawals([10000, 20000, 30000]);
+
+        $component = Livewire::actingAs($chairman)
+            ->test(WithdrawalsAuthorization::class)
+            ->assertSee('Decline Selected (0)')
+            ->set('selected', [(string) $a->id, (string) $c->id])
+            ->assertSee('Decline Selected (2)')
+            ->call('openBatchDecline')
+            ->assertSet('batchAction', 'decline')
+            ->assertSee('Decline 2 Withdrawals')
+            ->assertSee('Reason for declining (required)')
+            ->assertSee($c->account_number)
+            ->call('declineSelected')
+            ->assertHasErrors('batch_note');
+
+        $this->assertSame('treasurer_approved', $a->fresh()->status, 'Nothing is declined without a reason.');
+
+        // A request authorized in the meantime is left alone.
+        $c->update(['status' => 'chairman_authorized']);
+
+        $component->set('batch_note', 'Cooperative funds are low this month.')
+            ->call('declineSelected')
+            ->assertSet('confirmingBatch', false)
+            ->assertSet('selected', [])
+            ->assertSee('1 withdrawal declined')
+            ->assertSee('10,000.00)');
+
+        $a->refresh();
+        $this->assertSame('chairman_declined', $a->status);
+        $this->assertSame('Cooperative funds are low this month.', $a->chairman_note);
+        $this->assertSame($chairman->id, $a->chairman_reviewed_by);
+        $this->assertSame('treasurer_approved', $b->fresh()->status);
+        $this->assertSame('chairman_authorized', $c->fresh()->status);
+        $this->assertSame(1, \App\Models\ActivityLog::where('action', 'savings.withdrawal_declined')->count());
+        $this->assertTrue(\App\Models\ActivityLog::where('action', 'savings.withdrawals_batch_declined')->exists());
+
+        // Single decline still works.
+        $component->call('openDecline', $b->id)->set('chairman_note', 'Duplicate request')->call('decline')->assertSee('Withdrawal declined.');
+        $this->assertSame('chairman_declined', $b->fresh()->status);
+    }
 }

@@ -84,7 +84,10 @@
                 @if ($batch->count() < (int) $summary->count)
                     <button type="button" wire:click="selectAllAwaiting" class="text-emerald-700 hover:underline">Select all {{ (int) $summary->count }} awaiting authorization</button>
                 @endif
-                <x-primary-button wire:click="openBatchAuthorize" class="ml-auto" :disabled="$batch->isEmpty()">Authorize Selected ({{ $batch->count() }})</x-primary-button>
+                <div class="ml-auto flex flex-wrap gap-2">
+                    <x-danger-button wire:click="openBatchDecline" :disabled="$batch->isEmpty()">Decline Selected ({{ $batch->count() }})</x-danger-button>
+                    <x-primary-button wire:click="openBatchAuthorize" :disabled="$batch->isEmpty()">Authorize Selected ({{ $batch->count() }})</x-primary-button>
+                </div>
             </div>
         @endif
 
@@ -177,11 +180,18 @@
     </div>
 
     @if ($confirmingBatch && $batch->isNotEmpty())
+        @php($declining = $batchAction === 'decline')
         @php($flagged = $batchChecks->filter(fn ($c) => $c['blocked'] || $c['warnings'] !== []))
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 px-4">
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6">
-                <h3 class="font-semibold text-lg mb-1">Authorize {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Withdrawal', $batch->count()) }}</h3>
-                <p class="text-sm text-gray-500 mb-4">Each request below goes to the Treasurer for disbursement, exactly as if authorized one at a time. Payment is still made by the Treasurer.</p>
+                <h3 class="font-semibold text-lg mb-1">{{ $declining ? 'Decline' : 'Authorize' }} {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Withdrawal', $batch->count()) }}</h3>
+                <p class="text-sm text-gray-500 mb-4">
+                    @if ($declining)
+                        Each request below will be declined with the reason you give, which the member will see. Nothing is paid out.
+                    @else
+                        Each request below goes to the Treasurer for disbursement, exactly as if authorized one at a time. Payment is still made by the Treasurer.
+                    @endif
+                </p>
 
                 <div class="overflow-x-auto overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-md" style="max-height: 50vh">
                     <table class="min-w-full text-sm">
@@ -203,7 +213,8 @@
                                         @if ($item->isComplete())
                                             <span class="block text-xs text-red-600">Complete withdrawal{{ $item->isForNextOfKin() ? ' — Next of Kin' : '' }}</span>
                                         @endif
-                                        @if ($check['blocked'])
+                                        @if ($declining)
+                                        @elseif ($check['blocked'])
                                             <span class="block text-xs text-red-700">Will be held back: {{ $check['blocked'] }}</span>
                                         @elseif ($check['warnings'] !== [])
                                             <span class="block text-xs text-amber-700">Rule warning: {{ implode(' ', $check['warnings']) }}</span>
@@ -223,19 +234,23 @@
                     </table>
                 </div>
 
-                @if ($flagged->isNotEmpty())
+                @if (! $declining && $flagged->isNotEmpty())
                     <p class="text-sm text-amber-700 mt-3">{{ $flagged->count() }} {{ \Illuminate\Support\Str::plural('request', $flagged->count()) }} {{ $flagged->count() === 1 ? 'breaks' : 'break' }} a withdrawal rule. Minimum-balance breaches are always held back; others are authorized only if you give a note below.</p>
                 @endif
 
                 <div class="mt-4">
-                    <x-input-label for="batch_note" value="Note (optional — required to authorize requests with a rule warning)" />
+                    <x-input-label for="batch_note" :value="$declining ? 'Reason for declining (required)' : 'Note (optional — required to authorize requests with a rule warning)'" />
                     <textarea id="batch_note" wire:model="batch_note" rows="2" class="mt-1 block w-full border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 rounded-md shadow-sm"></textarea>
                     <x-input-error :messages="$errors->get('batch_note')" class="mt-1" />
                 </div>
 
                 <div class="flex justify-end gap-2 mt-6">
                     <x-secondary-button wire:click="closeBatchAuthorize">Cancel</x-secondary-button>
-                    <x-primary-button wire:click="authorizeSelected" wire:loading.attr="disabled">Confirm Authorization of ₦{{ number_format($batchTotal, 2) }}</x-primary-button>
+                    @if ($declining)
+                        <x-danger-button wire:click="declineSelected" wire:loading.attr="disabled">Decline {{ $batch->count() }} {{ \Illuminate\Support\Str::plural('Request', $batch->count()) }}</x-danger-button>
+                    @else
+                        <x-primary-button wire:click="authorizeSelected" wire:loading.attr="disabled">Confirm Authorization of ₦{{ number_format($batchTotal, 2) }}</x-primary-button>
+                    @endif
                 </div>
             </div>
         </div>

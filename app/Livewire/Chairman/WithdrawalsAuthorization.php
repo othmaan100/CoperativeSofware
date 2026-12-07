@@ -32,6 +32,9 @@ class WithdrawalsAuthorization extends Component
 
     public bool $confirmingBatch = false;
 
+    /** What the batch window does: 'authorize' or 'decline'. */
+    public string $batchAction = 'authorize';
+
     public string $batch_note = '';
 
     public function mount(): void
@@ -124,7 +127,88 @@ class WithdrawalsAuthorization extends Component
         }
 
         $this->batch_note = '';
+        $this->batchAction = 'authorize';
+        $this->resetErrorBag();
         $this->confirmingBatch = true;
+    }
+
+    public function openBatchDecline(): void
+    {
+        $this->openBatchAuthorize();
+        $this->batchAction = 'decline';
+    }
+
+    /**
+     * Decline every ticked request with one reason, which each member sees on
+     * their request. A request no longer awaiting authorization is skipped.
+     */
+    public function declineSelected(): void
+    {
+        abort_unless(Auth::user()->can('chairman_authorize_withdrawal'), 403);
+        $this->validate(
+            ['batch_note' => ['required', 'string', 'max:1000']],
+            ['batch_note.required' => 'Give the reason for declining these requests.'],
+        );
+
+        $done = 0;
+        $total = 0.0;
+        foreach ($this->selectedAwaiting() as $request) {
+            if ($amount = $this->declineOne($request->id, $this->batch_note)) {
+                $done++;
+                $total += $amount;
+            }
+        }
+
+        if ($done > 0) {
+            ActivityLog::record(
+                action: 'savings.withdrawals_batch_declined',
+                description: "Batch declined {$done} withdrawals totalling ₦".number_format($total, 2).'.',
+                properties: ['count' => $done, 'total' => $total, 'reason' => $this->batch_note],
+            );
+        }
+
+        $this->selected = [];
+        $this->confirmingBatch = false;
+        $this->batch_note = '';
+        session()->flash('status', $done === 0
+            ? 'No withdrawals were declined.'
+            : "{$done} ".str('withdrawal')->plural($done).' declined (₦'.number_format($total, 2).').');
+    }
+
+    /**
+     * Decline one request, locking it first so it can't be declined after it
+     * was authorized elsewhere. Returns the amount declined, or null.
+     */
+    protected function declineOne(int $id, string $reason): ?float
+    {
+        $request = DB::transaction(function () use ($id, $reason) {
+            $request = WithdrawalRequest::with('member')->lockForUpdate()->find($id);
+            if (! $request || $request->status !== 'treasurer_approved') {
+                return null;
+            }
+
+            $request->update([
+                'status' => 'chairman_declined',
+                'chairman_reviewed_by' => Auth::id(),
+                'chairman_reviewed_at' => now(),
+                'chairman_note' => trim($reason),
+            ]);
+
+            return $request;
+        });
+
+        if (! $request) {
+            return null;
+        }
+
+        ActivityLog::record(
+            action: 'savings.withdrawal_declined',
+            description: "Declined withdrawal request for {$request->member->full_name}.",
+            subject: $request->member,
+            properties: ['withdrawal_request_id' => $request->id, 'reason' => trim($reason)],
+        );
+
+        return (float) ($request->approved_amount ?? $request->requested_amount);
     }
 
     public function closeBatchAuthorize(): void
@@ -265,22 +349,10 @@ class WithdrawalsAuthorization extends Component
     {
         $this->validate(['chairman_note' => ['required', 'string']]);
 
-        $request = WithdrawalRequest::with('member')->findOrFail($this->activeId);
-        $request->update([
-            'status' => 'chairman_declined',
-            'chairman_reviewed_by' => Auth::id(),
-            'chairman_reviewed_at' => now(),
-            'chairman_note' => $this->chairman_note,
-        ]);
+        $declined = $this->declineOne((int) $this->activeId, $this->chairman_note) !== null;
 
-        ActivityLog::record(
-            action: 'savings.withdrawal_declined',
-            description: "Declined withdrawal request for {$request->member->full_name}.",
-            subject: $request->member,
-            properties: ['withdrawal_request_id' => $request->id, 'reason' => $this->chairman_note],
-        );
-
-        session()->flash('status', 'Withdrawal declined.');
+        $this->selected = array_values(array_diff($this->selected, [(string) $this->activeId]));
+        session()->flash('status', $declined ? 'Withdrawal declined.' : 'This request is no longer awaiting authorization.');
         $this->closeModal();
     }
 
@@ -347,7 +419,7 @@ class WithdrawalsAuthorization extends Component
             'pageIds' => $requests->getCollection()->pluck('id')->map(fn ($id) => (string) $id)->all(),
             'batch' => $batch,
             'batchTotal' => (float) $batch->sum('approved_amount'),
-            'batchChecks' => $this->confirmingBatch ? $batch->mapWithKeys(fn ($r) => [$r->id => $this->ruleCheck($r)]) : collect(),
+            'batchChecks' => $this->confirmingBatch && $this->batchAction === 'authorize' ? $batch->mapWithKeys(fn ($r) => [$r->id => $this->ruleCheck($r)]) : collect(),
             'activeRequest' => $this->activeId ? WithdrawalRequest::with('account')->find($this->activeId) : null,
         ]);
     }
