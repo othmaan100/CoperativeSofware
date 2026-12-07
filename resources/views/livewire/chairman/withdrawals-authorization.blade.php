@@ -78,7 +78,8 @@
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3">Type</th>
-                        <th class="px-4 py-3">Account</th>
+                        <th class="px-4 py-3">Savings Account</th>
+                        <th class="px-4 py-3">Bank Details</th>
                         <th class="px-4 py-3 text-right">Approved Amount</th>
                         <th class="px-4 py-3">Notes</th>
                         <th class="px-4 py-3">Status</th>
@@ -105,6 +106,11 @@
                                 @endif
                             </td>
                             <td class="px-4 py-3">{{ $req->account->product->name }}</td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                <div class="font-medium">{{ $req->bank_name ?: '—' }}</div>
+                                <div class="font-mono">{{ $req->account_number ?: '—' }}</div>
+                                <div class="text-xs text-gray-500">{{ $req->account_name }}</div>
+                            </td>
                             <td class="px-4 py-3 text-right">₦{{ number_format((float) $req->approved_amount, 2) }}</td>
                             <td class="px-4 py-3 text-gray-500">
                                 @if ($req->treasurer_note)
@@ -131,7 +137,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="10" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
+                        <tr><td colspan="11" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>

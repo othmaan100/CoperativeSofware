@@ -1005,6 +1005,8 @@ class SavingsWithdrawalTest extends TestCase
             ->assertSee('2 requests')
             ->assertSeeInOrder(['Total Requested by Members', '₦80,000.00'])
             ->assertSeeInOrder(['Total Approved by Treasurer', '₦70,000.00'])
+            ->assertSee('Bank Details')
+            ->assertSee('0123456789')
             ->assertSee('The Treasurer adjusted some amounts')
             ->call('setTab', 'history')
             ->assertSeeInOrder(['Requests', '3'])
