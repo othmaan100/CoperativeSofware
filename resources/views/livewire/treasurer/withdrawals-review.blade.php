@@ -8,10 +8,11 @@
             <div class="bg-green-100 border border-green-300 text-green-800 rounded-md px-4 py-3 text-sm">{{ session('status') }}</div>
         @endif
 
-        <div class="flex gap-2 text-sm">
+        <div class="flex flex-wrap items-center gap-2 text-sm">
             @foreach (['pending' => 'Pending Review', 'disbursement' => 'Awaiting Disbursement', 'history' => 'History'] as $key => $label)
                 <button wire:click="setTab('{{ $key }}')" class="px-3 py-1.5 rounded-full border {{ $tab === $key ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white dark:bg-gray-800 text-gray-600 border-gray-300' }}">{{ $label }}</button>
             @endforeach
+            <x-secondary-button wire:click="export" class="ml-auto">Export CSV</x-secondary-button>
         </div>
 
         @if ($tab === 'history')

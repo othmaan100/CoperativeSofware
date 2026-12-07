@@ -246,7 +246,7 @@ class SavingsReports extends Component
                 $wr->member->full_name,
                 $wr->member->staff_id,
                 $wr->bank_name,
-                $this->textCell($wr->account_number),
+                \App\Support\Csv::text($wr->account_number),
                 $wr->account_name,
                 $wr->requested_amount,
                 $wr->approved_amount,
@@ -257,18 +257,6 @@ class SavingsReports extends Component
         }
     }
 
-    /**
-     * A number that must stay as typed in Excel. Account numbers like
-     * 0123456789 would otherwise lose the leading zero (or show as 1.23E+09),
-     * so all-digit values are written as ="0123456789", which Excel shows as
-     * text. Anything else is written unchanged.
-     */
-    protected function textCell(?string $value): string
-    {
-        $value = trim((string) $value);
-
-        return $value !== '' && ctype_digit($value) ? '="'.$value.'"' : $value;
-    }
 
     protected function writeReversalsCsv($handle): void
     {

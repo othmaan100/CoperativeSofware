@@ -21,6 +21,19 @@ class Csv
     }
 
     /**
+     * A number that must stay as typed when the CSV is opened in Excel.
+     * Account numbers like 0123456789 would otherwise lose the leading zero
+     * (or show as 1.23E+09), so all-digit values are written as
+     * ="0123456789", which Excel shows as text. Anything else is unchanged.
+     */
+    public static function text(?string $value): string
+    {
+        $value = trim((string) $value);
+
+        return $value !== '' && ctype_digit($value) ? '="'.$value.'"' : $value;
+    }
+
+    /**
      * Parse an uploaded date into Y-m-d, or null if it isn't a real date.
      * Slashed dates are read day-first (01/07/2025 = 1 July 2025), as written
      * in Nigeria — PHP's own parsing would read that as 7 January.

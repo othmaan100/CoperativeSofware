@@ -7,10 +7,12 @@ use App\Models\ActivityLog;
 use App\Models\WithdrawalCondition;
 use App\Models\WithdrawalRequest;
 use App\Notifications\SavingsWithdrawalDisbursedNotification;
+use App\Support\Csv;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class WithdrawalsReview extends Component
 {
@@ -187,8 +189,8 @@ class WithdrawalsReview extends Component
         session()->flash('status', $flash);
     }
 
-    #[Layout('layouts.app')]
-    public function render()
+    /** The requests in the current tab (and date range), newest first. */
+    protected function filteredQuery()
     {
         $query = WithdrawalRequest::with(['member', 'account.product', 'initiatedBy', 'treasurerReviewedBy', 'chairmanReviewedBy', 'disbursedBy']);
 
@@ -214,8 +216,56 @@ class WithdrawalsReview extends Component
             $query->latest('requested_at');
         }
 
+        return $query->latest('id');
+    }
+
+    /**
+     * Download the requests in the current tab (and date range) as CSV,
+     * with the bank details each member gave, for payment or records.
+     */
+    public function export(): StreamedResponse
+    {
+        abort_unless(Auth::user()->can('treasurer_review_withdrawal'), 403);
+
+        $requests = $this->filteredQuery()->get();
+        $label = ['pending' => 'pending-review', 'disbursement' => 'awaiting-disbursement', 'history' => 'history'][$this->tab] ?? 'pending-review';
+        $filename = "withdrawals-{$label}-".now()->format('Y-m-d_His').'.csv';
+
+        return response()->streamDownload(function () use ($requests) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, ['S/N', 'Member', 'Staff No.', 'Type', 'Savings Account', 'Bank Name', 'Account Number', 'Account Name',
+                'Requested', 'Approved', 'Status', 'Requested At', 'Disbursed At']);
+
+            foreach ($requests->values() as $index => $request) {
+                fputcsv($handle, [
+                    $index + 1,
+                    $request->member->full_name,
+                    $request->member->staff_id,
+                    $request->isComplete() ? 'Complete' : 'Partial',
+                    $request->account?->product?->name,
+                    $request->bank_name,
+                    Csv::text($request->account_number),
+                    $request->account_name,
+                    number_format((float) $request->requested_amount, 2, '.', ''),
+                    $request->approved_amount !== null ? number_format((float) $request->approved_amount, 2, '.', '') : '',
+                    ucwords(str_replace('_', ' ', $request->status)),
+                    $request->requested_at?->format('Y-m-d H:i'),
+                    $request->disbursed_at?->format('Y-m-d H:i'),
+                ]);
+            }
+
+            $total = $requests->sum(fn ($r) => (float) ($r->approved_amount ?? $r->requested_amount));
+            fputcsv($handle, ['', 'TOTAL ('.$requests->count().')', '', '', '', '', '', '', '', number_format($total, 2, '.', ''), '', '', '']);
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    #[Layout('layouts.app')]
+    public function render()
+    {
         return view('livewire.treasurer.withdrawals-review', [
-            'requests' => $query->latest('id')->paginate(15),
+            'requests' => $this->filteredQuery()->paginate(15),
             'activeRequest' => $this->activeId ? WithdrawalRequest::with('account')->find($this->activeId) : null,
         ]);
     }

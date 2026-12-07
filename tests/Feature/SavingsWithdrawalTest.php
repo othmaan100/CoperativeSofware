@@ -1042,4 +1042,51 @@ class SavingsWithdrawalTest extends TestCase
             ->assertSee('Bank Details')
             ->assertSeeInOrder(['FCE100141', 'Regular Savings', 'First Bank of Nigeria', '3012345678', 'YUNUSA MOHAMMED MADU', '20,000.00']);
     }
+
+    public function test_treasurer_exports_the_withdrawals_list_with_bank_details(): void
+    {
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        $regular = SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail();
+
+        foreach ([['FCE100141', 'pending', '0123456789', 20000], ['FCE100142', 'chairman_authorized', '3012345678', 35000]] as [$staffId, $status, $accountNo, $amount]) {
+            $member = $this->makeActiveMember(['staff_id' => $staffId]);
+            WithdrawalRequest::create([
+                'member_id' => $member->id,
+                'savings_account_id' => SavingsAccount::openFor($member, $regular)->id,
+                'requested_amount' => $amount,
+                'approved_amount' => $status === 'pending' ? null : $amount,
+                'bank_name' => 'First Bank of Nigeria',
+                'account_number' => $accountNo,
+                'account_name' => "HOLDER {$staffId}",
+                'status' => $status,
+                'requested_at' => now(),
+            ]);
+        }
+
+        $download = function (string $tab) use ($treasurer) {
+            $this->actingAs($treasurer);
+            $component = new WithdrawalsReview();
+            $component->tab = $tab;
+            ob_start();
+            $component->export()->sendContent();
+
+            return array_map('str_getcsv', array_values(array_filter(explode("\n", ob_get_clean()))));
+        };
+
+        $pending = $download('pending');
+        $this->assertSame(['S/N', 'Member', 'Staff No.', 'Type', 'Savings Account', 'Bank Name', 'Account Number', 'Account Name'], array_slice($pending[0], 0, 8));
+        $this->assertCount(3, $pending, 'Header, the one pending request, and the total line.');
+        $this->assertSame(['FCE100141', 'Partial', 'Regular Savings', 'First Bank of Nigeria', '="0123456789"', 'HOLDER FCE100141'], array_slice($pending[1], 2, 6));
+        $this->assertSame('TOTAL (1)', $pending[2][1]);
+
+        // The Awaiting Disbursement tab exports only what is ready to pay.
+        $toPay = $download('disbursement');
+        $this->assertCount(3, $toPay);
+        $this->assertSame('FCE100142', $toPay[1][2]);
+        $this->assertSame('="3012345678"', $toPay[1][6]);
+        $this->assertSame('35000.00', $toPay[2][9]);
+
+        Livewire::actingAs($treasurer)->test(WithdrawalsReview::class)->assertSee('Export CSV');
+    }
 }
