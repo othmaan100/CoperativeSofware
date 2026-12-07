@@ -103,4 +103,33 @@ class MemberContributionsReportTest extends TestCase
 
         Livewire::actingAs($member)->test(SavingsReports::class)->assertForbidden();
     }
+
+    public function test_withdrawals_export_includes_the_bank_details(): void
+    {
+        $member = Member::factory()->create(['full_name' => 'Amina Bello', 'staff_id' => 'FCE100141', 'status' => 'active']);
+        $account = SavingsAccount::openFor($member, SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail());
+
+        \App\Models\WithdrawalRequest::create([
+            'member_id' => $member->id,
+            'savings_account_id' => $account->id,
+            'requested_amount' => 20000,
+            'bank_name' => 'First Bank of Nigeria',
+            'account_number' => '0123456789',
+            'account_name' => 'AMINA BELLO',
+            'status' => 'pending',
+            'requested_at' => now(),
+        ]);
+
+        $this->actingAs($this->treasurer);
+        $component = new SavingsReports();
+        $component->mount();
+
+        ob_start();
+        $component->exportCsv('withdrawals')->sendContent();
+        $rows = array_map('str_getcsv', array_values(array_filter(explode("\n", ob_get_clean()))));
+
+        $this->assertSame(['S/N', 'Member', 'Staff No.', 'Bank Name', 'Account Number', 'Account Name', 'Requested', 'Approved', 'Status', 'Requested At', 'Disbursed At'], $rows[0]);
+        $this->assertSame(['1', 'Amina Bello', 'FCE100141', 'First Bank of Nigeria', '="0123456789"', 'AMINA BELLO'], array_slice($rows[1], 0, 6),
+            'The account number is written so Excel keeps its leading zero.');
+    }
 }

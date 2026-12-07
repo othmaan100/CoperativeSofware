@@ -238,11 +238,36 @@ class SavingsReports extends Component
 
     protected function writeWithdrawalsCsv($handle): void
     {
-        fputcsv($handle, ['S/N', 'Member', 'Requested', 'Approved', 'Status', 'Requested At', 'Disbursed At']);
+        fputcsv($handle, ['S/N', 'Member', 'Staff No.', 'Bank Name', 'Account Number', 'Account Name', 'Requested', 'Approved', 'Status', 'Requested At', 'Disbursed At']);
         $serial = 0;
         foreach (WithdrawalRequest::with('member')->latest('requested_at')->get() as $wr) {
-            fputcsv($handle, [++$serial, $wr->member->full_name, $wr->requested_amount, $wr->approved_amount, $wr->status, $wr->requested_at, $wr->disbursed_at]);
+            fputcsv($handle, [
+                ++$serial,
+                $wr->member->full_name,
+                $wr->member->staff_id,
+                $wr->bank_name,
+                $this->textCell($wr->account_number),
+                $wr->account_name,
+                $wr->requested_amount,
+                $wr->approved_amount,
+                $wr->status,
+                $wr->requested_at,
+                $wr->disbursed_at,
+            ]);
         }
+    }
+
+    /**
+     * A number that must stay as typed in Excel. Account numbers like
+     * 0123456789 would otherwise lose the leading zero (or show as 1.23E+09),
+     * so all-digit values are written as ="0123456789", which Excel shows as
+     * text. Anything else is written unchanged.
+     */
+    protected function textCell(?string $value): string
+    {
+        $value = trim((string) $value);
+
+        return $value !== '' && ctype_digit($value) ? '="'.$value.'"' : $value;
     }
 
     protected function writeReversalsCsv($handle): void
