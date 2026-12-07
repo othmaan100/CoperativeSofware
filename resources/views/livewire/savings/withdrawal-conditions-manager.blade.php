@@ -74,6 +74,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Product</th>
                         <th class="px-4 py-3">Rule</th>
                         <th class="px-4 py-3">Last Edited By</th>
@@ -84,6 +85,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($conditions as $condition)
                         <tr wire:key="cond-{{ $condition->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($conditions)</td>
                             <td class="px-4 py-3">{{ $condition->product->name }}</td>
                             <td class="px-4 py-3">{{ $condition->label() }}</td>
                             <td class="px-4 py-3 text-gray-500">{{ $condition->lastEditedBy?->name ?? $condition->createdBy?->name ?? '—' }}</td>
@@ -94,7 +96,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No rules configured.</td></tr>
+                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No rules configured.</td></tr>
                     @endforelse
                 </tbody>
             </table>

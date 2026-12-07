@@ -18,6 +18,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3 text-right">Approved Shares</th>
                         <th class="px-4 py-3">Status</th>
@@ -27,6 +28,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $req)
                         <tr wire:key="wd-{{ $req->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">{{ $req->member->full_name }}</td>
                             <td class="px-4 py-3 text-right">{{ $req->shares_approved }} shares</td>
                             <td class="px-4 py-3">{{ ucwords(str_replace('_', ' ', $req->status)) }}</td>
@@ -38,7 +40,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="4" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
+                        <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -35,6 +35,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3 text-right">Current</th>
                         <th class="px-4 py-3 text-right">Requested</th>
@@ -49,6 +50,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $req)
                         <tr wire:key="ccr-{{ $req->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">
                                 <a href="{{ route('members.show', $req->member) }}" wire:navigate class="text-emerald-600 hover:underline">{{ $req->member->full_name }}</a>
                             </td>
@@ -77,7 +79,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">{{ $tab === 'history' ? 'No decided contribution change requests in this view.' : 'No pending contribution change requests.' }}</td></tr>
+                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">{{ $tab === 'history' ? 'No decided contribution change requests in this view.' : 'No pending contribution change requests.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

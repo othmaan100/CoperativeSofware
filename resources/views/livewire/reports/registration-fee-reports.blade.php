@@ -64,6 +64,7 @@
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="py-1">S/N</th>
                         <th class="text-left py-1">Source</th>
                         <th class="text-right py-1">Count</th>
                         <th class="text-right py-1">Total</th>
@@ -79,6 +80,7 @@
                             $rowAdminPct = $rowAmount > 0 ? round((float) $row->total_admin / $rowAmount * 100, 1) : 0;
                         @endphp
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($bySource)</td>
                             <td class="py-1">{{ ucwords(str_replace('_', ' ', $row->source ?? 'unknown')) }}</td>
                             <td class="py-1 text-right">{{ $row->count }}</td>
                             <td class="py-1 text-right">₦{{ number_format($rowAmount, 2) }}</td>
@@ -87,7 +89,7 @@
                             <td class="py-1 text-right text-gray-500">{{ $rowAdminPct }}:{{ round(100 - $rowAdminPct, 1) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="py-2 text-gray-500">No registration fees collected yet.</td></tr>
+                        <tr><td colspan="7" class="py-2 text-gray-500">No registration fees collected yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -98,6 +100,7 @@
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="py-1">S/N</th>
                         <th class="text-left py-1">Month</th>
                         <th class="text-right py-1">Count</th>
                         <th class="text-right py-1">Total</th>
@@ -113,6 +116,7 @@
                             $rowAdminPct = $rowAmount > 0 ? round((float) $row->total_admin / $rowAmount * 100, 1) : 0;
                         @endphp
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($byMonth)</td>
                             <td class="py-1">{{ $row->period }}</td>
                             <td class="py-1 text-right">{{ $row->count }}</td>
                             <td class="py-1 text-right">₦{{ number_format($rowAmount, 2) }}</td>
@@ -121,7 +125,7 @@
                             <td class="py-1 text-right text-gray-500">{{ $rowAdminPct }}:{{ round(100 - $rowAdminPct, 1) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="py-2 text-gray-500">No registration fees collected yet.</td></tr>
+                        <tr><td colspan="7" class="py-2 text-gray-500">No registration fees collected yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -132,6 +136,7 @@
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="py-1">S/N</th>
                         <th class="text-left py-1">Member</th>
                         <th class="text-left py-1">Reference</th>
                         <th class="text-right py-1">Amount</th>
@@ -145,6 +150,7 @@
                 <tbody>
                     @forelse ($recentPayments as $payment)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($recentPayments)</td>
                             <td class="py-1">{{ $payment->member->full_name }}</td>
                             <td class="py-1 font-mono text-xs">{{ $payment->reference }}</td>
                             <td class="py-1 text-right">₦{{ number_format((float) $payment->amount, 2) }}</td>
@@ -166,7 +172,7 @@
                             <td class="py-1 text-gray-500">{{ $payment->paid_at?->format('d M Y') }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="py-2 text-gray-500">No registration fees collected yet.</td></tr>
+                        <tr><td colspan="9" class="py-2 text-gray-500">No registration fees collected yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

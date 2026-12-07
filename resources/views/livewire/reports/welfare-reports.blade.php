@@ -38,6 +38,7 @@
             <table class="min-w-full text-sm mt-4">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Date</th>
                         <th class="px-4 py-3">Type</th>
                         <th class="px-4 py-3">Description</th>
@@ -48,6 +49,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($transactions as $txn)
                         <tr>
+                            <td class="px-4 py-3 text-gray-500">@serial($transactions)</td>
                             <td class="px-4 py-3">{{ $txn->posted_at->format('d M Y') }}</td>
                             <td class="px-4 py-3">
                                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $txn->type === 'levy' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
@@ -59,7 +61,7 @@
                             <td class="px-4 py-3 text-right">₦{{ number_format((float) $txn->balance_after, 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No fund activity yet.</td></tr>
+                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No fund activity yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

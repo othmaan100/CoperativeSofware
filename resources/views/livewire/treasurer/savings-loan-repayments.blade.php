@@ -22,6 +22,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Loan</th>
                         <th class="px-4 py-3">From Account</th>
@@ -40,6 +41,7 @@
                             $tooHigh = (float) $request->amount > $position->max_approvable + 0.001;
                         @endphp
                         <tr wire:key="request-{{ $request->id }}" class="{{ $tooHigh ? 'bg-red-50 dark:bg-red-900/20' : '' }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">{{ $request->member->full_name }}<span class="block text-xs text-gray-500">{{ $request->member->staff_id }}</span></td>
                             <td class="px-4 py-3">{{ $request->loan->product->name }} — {{ $request->loan->loan_no }}</td>
                             <td class="px-4 py-3">{{ $request->savingsAccount->product->name }}</td>
@@ -65,7 +67,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="9" class="px-4 py-6 text-center text-gray-500">No pending savings-to-loan repayment requests.</td></tr>
+                        <tr><td colspan="10" class="px-4 py-6 text-center text-gray-500">No pending savings-to-loan repayment requests.</td></tr>
                     @endforelse
                 </tbody>
             </table>

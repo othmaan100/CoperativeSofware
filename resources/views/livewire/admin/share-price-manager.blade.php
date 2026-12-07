@@ -20,11 +20,13 @@
             <h3 class="font-semibold mb-3">Price History</h3>
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
-                    <tr><th class="text-left py-1">Effective From</th><th class="text-right py-1">Price</th><th class="text-left py-1">Set By</th><th class="text-left py-1">Status</th></tr>
+                    <tr>
+                        <th class="py-1">S/N</th><th class="text-left py-1">Effective From</th><th class="text-right py-1">Price</th><th class="text-left py-1">Set By</th><th class="text-left py-1">Status</th></tr>
                 </thead>
                 <tbody>
                     @foreach ($history as $row)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($history)</td>
                             <td class="py-1">{{ $row->effective_from->format('d M Y') }}</td>
                             <td class="py-1 text-right">₦{{ number_format((float) $row->unit_price, 2) }}</td>
                             <td class="py-1">{{ $row->setBy?->name ?? 'System default' }}</td>

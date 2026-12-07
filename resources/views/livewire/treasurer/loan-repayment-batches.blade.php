@@ -37,6 +37,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Period</th>
                         <th class="px-4 py-3">Uploaded By</th>
                         <th class="px-4 py-3">Records</th>
@@ -48,6 +49,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($batches as $batch)
                         <tr wire:key="batch-{{ $batch->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($batches)</td>
                             <td class="px-4 py-3 font-medium">{{ $batch->period }}</td>
                             <td class="px-4 py-3">{{ $batch->uploadedBy->name }}</td>
                             <td class="px-4 py-3">{{ $batch->total_records }}</td>
@@ -62,7 +64,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No batches uploaded yet.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No batches uploaded yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

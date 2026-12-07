@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -24,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // @serial($items) prints a list row's S/N inside a @foreach/@forelse,
+        // continuing across pages when $items is paginated.
+        Blade::directive('serial', fn (string $items) => '<?php echo e(\App\Support\Serial::no($loop, '.($items !== '' ? $items : 'null').')); ?>');
     }
 }

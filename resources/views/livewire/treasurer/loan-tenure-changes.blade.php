@@ -20,6 +20,7 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Loan No.</th>
                             <th class="px-4 py-3">Member</th>
                             <th class="px-4 py-3">Product</th>
@@ -32,6 +33,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($loans as $loan)
                             <tr wire:key="loan-{{ $loan->id }}">
+                                <td class="px-4 py-3 text-gray-500">@serial($loans)</td>
                                 <td class="px-4 py-3 font-medium">{{ $loan->loan_no }}</td>
                                 <td class="px-4 py-3">{{ $loan->member->full_name }} <span class="text-xs text-gray-500">({{ $loan->member->staff_id }})</span></td>
                                 <td class="px-4 py-3">{{ $loan->product->name }}</td>
@@ -47,7 +49,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No active loans found.</td></tr>
+                            <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No active loans found.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -63,6 +65,7 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Requested</th>
                             <th class="px-4 py-3">Loan No.</th>
                             <th class="px-4 py-3">Member</th>
@@ -74,6 +77,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($requests as $request)
                             <tr wire:key="request-{{ $request->id }}">
+                                <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                                 <td class="px-4 py-3 whitespace-nowrap">{{ $request->requested_at->format('d M Y') }}</td>
                                 <td class="px-4 py-3">{{ $request->loan->loan_no }}</td>
                                 <td class="px-4 py-3">{{ $request->member->full_name }}</td>
@@ -95,7 +99,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No tenure change requests yet.</td></tr>
+                            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No tenure change requests yet.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

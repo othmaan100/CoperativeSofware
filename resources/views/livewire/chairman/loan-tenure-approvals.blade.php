@@ -18,6 +18,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Loan No.</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3 text-right">Outstanding</th>
@@ -30,6 +31,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $request)
                         <tr wire:key="tenure-{{ $request->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3 font-medium">
                                 <a href="{{ route('loans.show', $request->loan) }}" wire:navigate class="hover:underline">{{ $request->loan->loan_no }}</a>
                             </td>
@@ -55,7 +57,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No tenure change requests in this view.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No tenure change requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>

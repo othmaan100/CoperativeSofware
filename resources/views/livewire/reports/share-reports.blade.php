@@ -28,17 +28,19 @@
             <h3 class="font-semibold mb-3">Top Shareholders</h3>
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
-                    <tr><th class="text-left py-1">Member</th><th class="text-right py-1">Shares</th><th class="text-right py-1">Balance (at cost)</th></tr>
+                    <tr>
+                        <th class="py-1">S/N</th><th class="text-left py-1">Member</th><th class="text-right py-1">Shares</th><th class="text-right py-1">Balance (at cost)</th></tr>
                 </thead>
                 <tbody>
                     @forelse ($topShareholders as $account)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($topShareholders)</td>
                             <td class="py-1">{{ $account->member->full_name }}</td>
                             <td class="py-1 text-right">{{ number_format($account->total_shares) }}</td>
                             <td class="py-1 text-right">₦{{ number_format((float) $account->balance, 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="3" class="py-2 text-gray-500">No shares purchased yet.</td></tr>
+                        <tr><td colspan="4" class="py-2 text-gray-500">No shares purchased yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -35,6 +35,7 @@
                 <table class="w-full text-sm">
                     <thead class="text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="py-1">S/N</th>
                             <th class="text-left py-1">Category</th>
                             <th class="text-right py-1">Budgeted</th>
                             <th class="text-right py-1">Paid</th>
@@ -45,6 +46,7 @@
                     <tbody>
                         @foreach ($budget->lines as $line)
                             <tr class="border-t border-gray-100 dark:border-gray-700">
+                                <td class="py-1.5 text-gray-500">@serial($budget->lines)</td>
                                 <td class="py-1.5">{{ $line->categoryLabel() }}</td>
                                 <td class="py-1.5 text-right">₦{{ number_format((float) $line->budgeted_amount, 2) }}</td>
                                 <td class="py-1.5 text-right">₦{{ number_format($line->paidAmount(), 2) }}</td>
@@ -55,6 +57,7 @@
                     </tbody>
                     <tfoot>
                         <tr class="border-t border-gray-300 dark:border-gray-600 font-semibold">
+                            <td class="py-1.5"></td>
                             <td class="py-1.5">Total</td>
                             <td class="py-1.5 text-right">₦{{ number_format($budget->totalBudgeted(), 2) }}</td>
                             <td class="py-1.5 text-right">₦{{ number_format($budget->lines->sum(fn($l) => $l->paidAmount()), 2) }}</td>
@@ -72,6 +75,7 @@
                 <table class="min-w-full text-sm mt-4">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Expense No.</th>
                             <th class="px-4 py-3">Category</th>
                             <th class="px-4 py-3">Description</th>
@@ -82,6 +86,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($expenses as $expense)
                             <tr>
+                                <td class="px-4 py-3 text-gray-500">@serial($expenses)</td>
                                 <td class="px-4 py-3 font-medium">{{ $expense->expense_no }}</td>
                                 <td class="px-4 py-3">{{ $expense->budgetLine->categoryLabel() }}</td>
                                 <td class="px-4 py-3">{{ $expense->description }}</td>
@@ -98,7 +103,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No expenses logged.</td></tr>
+                            <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No expenses logged.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

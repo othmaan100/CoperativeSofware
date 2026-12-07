@@ -14,6 +14,7 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Applicant</th>
                             <th class="px-4 py-3">Loan Product</th>
                             <th class="px-4 py-3 text-right">Amount Pledged</th>
@@ -23,6 +24,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($invitations as $invitation)
                             <tr wire:key="inv-{{ $invitation->id }}">
+                                <td class="px-4 py-3 text-gray-500">@serial($invitations)</td>
                                 <td class="px-4 py-3">{{ $invitation->loan->member->full_name }}</td>
                                 <td class="px-4 py-3">{{ $invitation->loan->product->name }} — {{ $invitation->loan->loan_no }}</td>
                                 <td class="px-4 py-3 text-right">₦{{ number_format((float) $invitation->pledged_amount, 2) }}</td>
@@ -32,7 +34,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="4" class="px-4 py-6 text-center text-gray-500">No pending invitations.</td></tr>
+                            <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No pending invitations.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -46,6 +48,7 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Borrower</th>
                             <th class="px-4 py-3">Loan</th>
                             <th class="px-4 py-3 text-right">Pledged</th>
@@ -55,6 +58,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($exposures as $exposure)
                             <tr wire:key="exp-{{ $exposure->id }}">
+                                <td class="px-4 py-3 text-gray-500">@serial($exposures)</td>
                                 <td class="px-4 py-3">{{ $exposure->loan->member->full_name }}</td>
                                 <td class="px-4 py-3">{{ $exposure->loan->product->name }} — {{ $exposure->loan->loan_no }}</td>
                                 <td class="px-4 py-3 text-right">₦{{ number_format((float) $exposure->pledged_amount, 2) }}</td>
@@ -67,7 +71,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="4" class="px-4 py-6 text-center text-gray-500">You are not currently guaranteeing any loans.</td></tr>
+                            <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">You are not currently guaranteeing any loans.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

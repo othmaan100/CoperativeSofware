@@ -58,6 +58,7 @@
                 <table class="min-w-full text-sm mt-2">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Line</th>
                             <th class="px-4 py-3">Staff ID</th>
                             <th class="px-4 py-3">Member</th>
@@ -69,6 +70,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @foreach ($flagged as $row)
                             <tr>
+                                <td class="px-4 py-3 text-gray-500">@serial($flagged)</td>
                                 <td class="px-4 py-3">{{ $row['line'] }}</td>
                                 <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
                                 <td class="px-4 py-3">{{ $row['member_name'] ?? '—' }}</td>
@@ -87,6 +89,7 @@
             <table class="min-w-full text-sm mt-2">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Line</th>
                         <th class="px-4 py-3">Staff ID</th>
                         <th class="px-4 py-3">Member</th>
@@ -99,6 +102,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse (collect($matched)->sortBy('withdrawal_date') as $row)
                         <tr>
+                            <td class="px-4 py-3 text-gray-500">@serial()</td>
                             <td class="px-4 py-3">{{ $row['line'] }}</td>
                             <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
                             <td class="px-4 py-3">{{ $row['member_name'] }}</td>
@@ -108,7 +112,7 @@
                             <td class="px-4 py-3 text-gray-500">{{ $row['reference'] ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No valid rows.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No valid rows.</td></tr>
                     @endforelse
                 </tbody>
             </table>

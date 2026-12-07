@@ -30,6 +30,7 @@
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500 text-left">
                     <tr>
+                        <th class="py-2 pr-3">S/N</th>
                         <th class="py-2 pr-3">Date</th>
                         <th class="py-2 pr-3">Change</th>
                         <th class="py-2 pr-3 text-right">From</th>
@@ -42,6 +43,7 @@
                 <tbody>
                     @forelse ($changes as $change)
                         <tr class="border-t border-gray-100 dark:border-gray-700" style="vertical-align: top">
+                            <td class="py-2 pr-3 text-gray-500">@serial($changes)</td>
                             <td class="py-2 pr-3 whitespace-nowrap">{{ $change['date']?->format('d M Y') ?? '—' }}</td>
                             <td class="py-2 pr-3">
                                 {{ $change['event'] }}
@@ -73,7 +75,7 @@
                             <td class="py-2">{{ $change['by'] ?? '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="py-3 text-gray-500">No contribution amount on record yet.</td></tr>
+                        <tr><td colspan="8" class="py-3 text-gray-500">No contribution amount on record yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -98,6 +100,7 @@
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500 text-left">
                     <tr>
+                        <th class="py-2 pr-3">S/N</th>
                         <th class="py-2 pr-3">Month</th>
                         <th class="py-2 pr-3">Posted On</th>
                         <th class="py-2 pr-3">Reference</th>
@@ -109,6 +112,7 @@
                 <tbody>
                     @forelse ($postings as $row)
                         <tr class="border-t border-gray-100 dark:border-gray-700">
+                            <td class="py-2 pr-3 text-gray-500">@serial($postings)</td>
                             <td class="py-2 pr-3 whitespace-nowrap font-medium">{{ $row['period']?->format('M Y') ?? '—' }}</td>
                             <td class="py-2 pr-3 whitespace-nowrap">{{ $row['posted_at']?->format('d M Y') ?? '—' }}</td>
                             <td class="py-2 pr-3 font-mono text-xs">{{ $row['reference'] ?? '—' }}</td>
@@ -124,13 +128,13 @@
                             <td class="py-2 text-right whitespace-nowrap font-medium">₦{{ number_format($row['running'], 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="py-3 text-gray-500">No monthly contributions posted yet.</td></tr>
+                        <tr><td colspan="7" class="py-3 text-gray-500">No monthly contributions posted yet.</td></tr>
                     @endforelse
                 </tbody>
                 @if ($postings->isNotEmpty())
                     <tfoot>
                         <tr class="border-t-2 border-gray-200 dark:border-gray-700 font-semibold">
-                            <td colspan="3" class="py-2 pr-3">{{ $year === '' ? 'Total' : "Total for {$year}" }} ({{ $shownCount }} {{ \Illuminate\Support\Str::plural('contribution', $shownCount) }})</td>
+                            <td colspan="4" class="py-2 pr-3">{{ $year === '' ? 'Total' : "Total for {$year}" }} ({{ $shownCount }} {{ \Illuminate\Support\Str::plural('contribution', $shownCount) }})</td>
                             <td class="py-2 pr-3 text-right whitespace-nowrap">₦{{ number_format($shownTotal, 2) }}</td>
                             <td colspan="2"></td>
                         </tr>

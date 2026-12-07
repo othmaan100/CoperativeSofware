@@ -52,6 +52,7 @@
                 <table class="min-w-full text-sm mt-3">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Item</th>
                             <th class="px-3 py-3 text-right">Carried In</th>
                             <th class="px-3 py-3 text-right">Received</th>
@@ -68,6 +69,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($status as $row)
                             <tr wire:key="status-{{ $row->key }}" class="{{ $row->shortfall > 0 ? 'bg-amber-50 dark:bg-amber-900/20' : '' }}">
+                                <td class="px-4 py-2 text-gray-500">@serial($status)</td>
                                 <td class="px-4 py-2">{{ $row->label }}</td>
                                 <td class="px-3 py-2 text-right">{{ $row->carried_in + 0 }}</td>
                                 <td class="px-3 py-2 text-right">{{ $row->received + 0 }}</td>
@@ -86,7 +88,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="11" class="px-4 py-6 text-center text-gray-500">No stock or requests in this cycle yet.</td></tr>
+                            <tr><td colspan="12" class="px-4 py-6 text-center text-gray-500">No stock or requests in this cycle yet.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -108,6 +110,7 @@
                 <table class="min-w-full text-sm mt-3">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Date</th>
                             <th class="px-3 py-3">Activity</th>
                             <th class="px-3 py-3">Item</th>
@@ -119,6 +122,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($movements as $movement)
                             <tr wire:key="move-{{ $movement->id }}">
+                                <td class="px-4 py-2 text-gray-500">@serial($movements)</td>
                                 <td class="px-4 py-2 whitespace-nowrap">{{ $movement->occurred_on->format('d M Y') }}</td>
                                 <td class="px-3 py-2">{{ $movement->typeLabel() }}</td>
                                 <td class="px-3 py-2">{{ $movement->itemLabel() }}</td>
@@ -143,7 +147,7 @@
                                 <td class="px-4 py-2 text-xs whitespace-nowrap">{{ $movement->recordedBy?->name }}<span class="block text-gray-500">{{ $movement->created_at->format('d M Y, g:i a') }}</span></td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No inventory activity recorded yet.</td></tr>
+                            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No inventory activity recorded yet.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -313,11 +317,13 @@
                     <x-input-error :messages="$errors->get('carryQuantities')" class="mt-1" />
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-xs uppercase text-gray-500">
-                            <tr><th class="py-2 pr-3">Item</th><th class="py-2 pr-3 text-right">On Hand</th><th class="py-2 pr-3 text-right">Still to Release</th><th class="py-2">Carry Over</th></tr>
+                            <tr>
+                                <th class="py-2 pr-3">S/N</th><th class="py-2 pr-3">Item</th><th class="py-2 pr-3 text-right">On Hand</th><th class="py-2 pr-3 text-right">Still to Release</th><th class="py-2">Carry Over</th></tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                             @forelse ($status->filter(fn ($row) => $row->on_hand > 0) as $row)
                                 <tr wire:key="carry-{{ $row->key }}">
+                                    <td class="py-2 pr-3 text-gray-500">@serial()</td>
                                     <td class="py-2 pr-3">{{ $row->label }}</td>
                                     <td class="py-2 pr-3 text-right">{{ $row->on_hand + 0 }}</td>
                                     <td class="py-2 pr-3 text-right {{ $row->to_release > 0 ? 'text-amber-700' : '' }}">{{ $row->to_release + 0 }}</td>
@@ -327,7 +333,7 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="4" class="py-2 text-gray-500">No good stock left in this cycle.</td></tr>
+                                <tr><td colspan="5" class="py-2 text-gray-500">No good stock left in this cycle.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

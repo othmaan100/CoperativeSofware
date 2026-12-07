@@ -26,6 +26,7 @@
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-xs uppercase text-gray-500">
                             <tr>
+                                <th class="py-2 pr-3">S/N</th>
                                 <th class="py-2 pr-3">Date</th>
                                 <th class="py-2 pr-3">From Loan</th>
                                 <th class="py-2 pr-3 text-right">Excess</th>
@@ -37,6 +38,7 @@
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                             @foreach ($reversals as $reversal)
                                 <tr wire:key="reversal-{{ $reversal->id }}">
+                                    <td class="py-2 pr-3 text-gray-500">@serial($reversals)</td>
                                     <td class="py-2 pr-3">{{ $reversal->created_at->format('d M Y') }}</td>
                                     <td class="py-2 pr-3">{{ $reversal->loan->loan_no }}</td>
                                     <td class="py-2 pr-3 text-right font-semibold">₦{{ number_format((float) $reversal->amount, 2) }}</td>
@@ -110,6 +112,7 @@
                             <table class="min-w-full text-sm">
                                 <thead class="text-left text-xs text-gray-500">
                                     <tr>
+                                        <th class="py-1 pr-3">S/N</th>
                                         <th class="py-1 pr-3 font-normal">Logged</th>
                                         <th class="py-1 pr-3 font-normal text-right">Amount</th>
                                         <th class="py-1 pl-6 pr-3 font-normal">Note</th>
@@ -120,6 +123,7 @@
                                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                                     @foreach ($loan->repaymentIntents as $intent)
                                         <tr wire:key="intent-{{ $intent->id }}">
+                                            <td class="py-1.5 pr-3 text-gray-500">@serial($loan->repaymentIntents)</td>
                                             <td class="py-1.5 pr-3 whitespace-nowrap">{{ $intent->requested_at->format('d M Y') }}</td>
                                             <td class="py-1.5 pr-3 text-right whitespace-nowrap">₦{{ number_format((float) $intent->amount, 2) }}</td>
                                             <td class="py-1.5 pl-6 pr-3 text-gray-600 dark:text-gray-400">{{ $intent->note ?: '—' }}</td>
@@ -169,7 +173,7 @@
                             <table class="min-w-full text-sm">
                                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                                     <tr>
-                                        <th class="px-3 py-2">#</th>
+                                        <th class="px-3 py-2">S/N</th>
                                         <th class="px-3 py-2">Due Date</th>
                                         <th class="px-3 py-2 text-right">Due</th>
                                         <th class="px-3 py-2 text-right">Paid</th>

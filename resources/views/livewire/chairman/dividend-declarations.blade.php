@@ -84,6 +84,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Period</th>
                         <th class="px-4 py-3">Dates</th>
                         <th class="px-4 py-3 text-right">Share Rate</th>
@@ -95,6 +96,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($periods as $period)
                         <tr wire:key="period-{{ $period->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($periods)</td>
                             <td class="px-4 py-3 font-medium">{{ $period->label }}</td>
                             <td class="px-4 py-3">{{ $period->fy_start_date->format('d M Y') }} – {{ $period->fy_end_date->format('d M Y') }}</td>
                             <td class="px-4 py-3 text-right">{{ $period->share_dividend_rate_pct !== null ? $period->share_dividend_rate_pct.'%' : '—' }}</td>
@@ -107,7 +109,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No dividend periods yet — ask the Treasurer to open one.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No dividend periods yet — ask the Treasurer to open one.</td></tr>
                     @endforelse
                 </tbody>
             </table>

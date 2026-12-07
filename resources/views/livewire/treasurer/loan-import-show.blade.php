@@ -40,6 +40,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Staff ID</th>
                         <th class="px-4 py-3">Product</th>
                         <th class="px-4 py-3 text-right">Principal</th>
@@ -51,6 +52,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($batch->rows ?? [] as $row)
                         <tr>
+                            <td class="px-4 py-3 text-gray-500">@serial()</td>
                             <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
                             <td class="px-4 py-3">{{ ucfirst($row['loan_product']) }}</td>
                             <td class="px-4 py-3 text-right">{{ is_numeric($row['principal_amount'] ?? null) ? '₦'.number_format((float) $row['principal_amount'], 2) : '—' }}</td>
@@ -65,7 +67,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
                     @endforelse
                 </tbody>
             </table>

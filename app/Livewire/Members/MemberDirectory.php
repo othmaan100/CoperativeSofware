@@ -102,10 +102,11 @@ class MemberDirectory extends Component
 
         return response()->streamDownload(function () use ($members) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Application No', 'Membership No', 'Full Name', 'Department', 'Staff ID', 'Status', 'Approved Contribution', 'Applied At']);
+            fputcsv($handle, ['S/N', 'Application No', 'Membership No', 'Full Name', 'Department', 'Staff ID', 'Status', 'Approved Contribution', 'Applied At']);
 
-            foreach ($members as $member) {
+            foreach ($members->values() as $index => $member) {
                 fputcsv($handle, [
+                    $index + 1,
                     $member->application_no,
                     $member->membership_no,
                     $member->full_name,

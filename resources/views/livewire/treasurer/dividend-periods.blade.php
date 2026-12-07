@@ -19,6 +19,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Period</th>
                         <th class="px-4 py-3">Dates</th>
                         <th class="px-4 py-3 text-right">Share Rate</th>
@@ -37,6 +38,7 @@
                             $overProfit = $payout !== null && $profit !== null && $payout > $profit;
                         @endphp
                         <tr wire:key="period-{{ $period->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($periods)</td>
                             <td class="px-4 py-3 font-medium">{{ $period->label }}</td>
                             <td class="px-4 py-3">{{ $period->fy_start_date->format('d M Y') }} – {{ $period->fy_end_date->format('d M Y') }}</td>
                             <td class="px-4 py-3 text-right">{{ $period->share_dividend_rate_pct !== null ? $period->share_dividend_rate_pct.'%' : '—' }}</td>
@@ -72,7 +74,7 @@
                         </tr>
                         @if ($payout !== null && $profit !== null)
                             <tr wire:key="period-check-{{ $period->id }}">
-                                <td colspan="8" class="px-4 pb-3 pt-0">
+                                <td colspan="9" class="px-4 pb-3 pt-0">
                                     @if ($overProfit)
                                         <div class="bg-red-50 border border-red-300 text-red-800 rounded-md px-3 py-2 text-xs">
                                             ⚠ Total payout ₦{{ number_format($payout, 2) }} is <strong>₦{{ number_format($payout - $profit, 2) }} more</strong> than the profit of ₦{{ number_format($profit, 2) }}.
@@ -90,7 +92,7 @@
                             </tr>
                         @endif
                     @empty
-                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No dividend periods yet.</td></tr>
+                        <tr><td colspan="9" class="px-4 py-6 text-center text-gray-500">No dividend periods yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

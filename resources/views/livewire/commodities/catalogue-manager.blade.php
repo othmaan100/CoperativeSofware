@@ -20,6 +20,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Description</th>
                         <th class="px-4 py-3">Type/Brand</th>
                         <th class="px-4 py-3">Pack/Unit</th>
@@ -31,6 +32,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($items as $item)
                         <tr wire:key="item-{{ $item->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($items)</td>
                             <td class="px-4 py-3">{{ $item->description }}</td>
                             <td class="px-4 py-3 text-gray-500">{{ $item->type_brand }}</td>
                             <td class="px-4 py-3">{{ $item->pack_unit }}</td>
@@ -55,7 +57,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">{{ $search !== '' ? 'No catalogue items match your search.' : 'No catalogue items yet.' }}</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">{{ $search !== '' ? 'No catalogue items match your search.' : 'No catalogue items yet.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

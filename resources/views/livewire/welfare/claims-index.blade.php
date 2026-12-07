@@ -10,6 +10,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Claim No.</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Date of Death</th>
@@ -21,6 +22,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($claims as $claim)
                         <tr wire:key="claim-{{ $claim->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($claims)</td>
                             <td class="px-4 py-3 font-medium">{{ $claim->claim_no }}</td>
                             <td class="px-4 py-3">{{ $claim->member->full_name }}</td>
                             <td class="px-4 py-3">{{ $claim->date_of_death->format('d M Y') }}</td>
@@ -40,7 +42,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No welfare claims yet.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No welfare claims yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -37,7 +37,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
-                        <th class="px-4 py-3">#</th>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3">IPPIS No.</th>
                         <th class="px-4 py-3">Full Name</th>
@@ -49,7 +49,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($batch->rows ?? [] as $row)
                         <tr>
-                            <td class="px-4 py-3 text-gray-500">{{ $loop->iteration }}</td>
+                            <td class="px-4 py-3 text-gray-500">@serial()</td>
                             <td class="px-4 py-3 font-mono whitespace-nowrap">{{ $row['staff_id'] }}</td>
                             <td class="px-4 py-3 font-mono whitespace-nowrap">
                                 {{ $row['ippis_number'] ?? ($row['file_ippis'] ?? '—') }}

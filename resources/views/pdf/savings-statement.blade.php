@@ -33,6 +33,7 @@
     <table>
         <thead>
             <tr>
+                <th>S/N</th>
                 <th>Date</th>
                 <th>Type</th>
                 <th>Description</th>
@@ -43,6 +44,7 @@
         <tbody>
             @forelse ($transactions as $txn)
                 <tr>
+                    <td class="text-gray-500">@serial($transactions)</td>
                     <td>{{ $txn->posted_at->format('d M Y') }}</td>
                     <td>
                         {{ ucwords(str_replace('_', ' ', $txn->type)) }}
@@ -55,7 +57,7 @@
                     <td class="text-right">₦{{ number_format((float) $txn->balance_after, 2) }}</td>
                 </tr>
             @empty
-                <tr><td colspan="5">No transactions in this period.</td></tr>
+                <tr><td colspan="6">No transactions in this period.</td></tr>
             @endforelse
         </tbody>
     </table>

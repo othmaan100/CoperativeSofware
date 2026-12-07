@@ -77,11 +77,13 @@
                     <h4 class="text-xs uppercase text-gray-500 mb-2">Savings Accounts</h4>
                     <table class="w-full text-sm">
                         <thead class="text-xs uppercase text-gray-500">
-                            <tr><th class="text-left py-1">Account</th><th class="text-left py-1">Product</th><th class="text-right py-1">Balance</th></tr>
+                            <tr>
+                                <th class="py-1">S/N</th><th class="text-left py-1">Account</th><th class="text-left py-1">Product</th><th class="text-right py-1">Balance</th></tr>
                         </thead>
                         <tbody>
                             @foreach ($member->savingsAccounts as $account)
                                 <tr class="border-b last:border-0">
+                                    <td class="py-1 text-gray-500">@serial($member->savingsAccounts)</td>
                                     <td class="py-1">{{ $account->account_no }}</td>
                                     <td class="py-1">{{ $account->product->name }}</td>
                                     <td class="py-1 text-right">₦{{ number_format((float) $account->balance, 2) }}</td>
@@ -98,6 +100,7 @@
                     <table class="w-full text-sm">
                         <thead class="text-xs uppercase text-gray-500">
                             <tr>
+                                <th class="py-1">S/N</th>
                                 <th class="text-left py-1">Product</th>
                                 <th class="text-right py-1">Principal</th>
                                 <th class="text-right py-1">Total Repayable</th>
@@ -110,6 +113,7 @@
                         <tbody>
                             @foreach ($member->loans as $loan)
                                 <tr class="border-b last:border-0">
+                                    <td class="py-1 text-gray-500">@serial($member->loans)</td>
                                     <td class="py-1">{{ $loan->product->name }}</td>
                                     <td class="py-1 text-right">₦{{ number_format((float) $loan->principal_amount, 2) }}</td>
                                     <td class="py-1 text-right">₦{{ number_format((float) $loan->total_repayable, 2) }}</td>

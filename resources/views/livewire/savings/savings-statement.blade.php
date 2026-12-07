@@ -24,6 +24,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Date</th>
                         <th class="px-4 py-3">Type</th>
                         <th class="px-4 py-3">Description</th>
@@ -34,6 +35,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($transactions as $txn)
                         <tr wire:key="txn-{{ $txn->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($transactions)</td>
                             <td class="px-4 py-3">{{ $txn->posted_at->format('d M Y') }}</td>
                             <td class="px-4 py-3">
                                 {{ ucwords(str_replace('_', ' ', $txn->type)) }}
@@ -51,7 +53,7 @@
                             <td class="px-4 py-3 text-right">₦{{ number_format((float) $txn->balance_after, 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No transactions in this period.</td></tr>
+                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No transactions in this period.</td></tr>
                     @endforelse
                 </tbody>
             </table>

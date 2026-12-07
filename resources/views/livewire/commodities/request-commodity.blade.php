@@ -157,6 +157,7 @@
                 <table class="w-full text-sm mb-4">
                     <thead class="text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="py-1">S/N</th>
                             <th class="text-left py-1">Item</th>
                             <th class="text-right py-1">Qty</th>
                             @if ($released)<th class="text-right py-1">Released</th>@endif
@@ -168,6 +169,7 @@
                     <tbody>
                         @foreach ($latest->lines as $line)
                             <tr class="border-b last:border-0 {{ $released && (float) $line->quantity_released === 0.0 ? 'text-gray-400' : '' }}">
+                                <td class="py-1 text-gray-500">@serial($latest->lines)</td>
                                 <td class="py-1">{{ $line->label() }}</td>
                                 <td class="py-1 text-right">{{ (float) $line->quantity }}</td>
                                 @if ($released)

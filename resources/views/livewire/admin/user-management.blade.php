@@ -28,6 +28,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Name</th>
                         <th class="px-4 py-3">Email</th>
                         <th class="px-4 py-3">Staff ID</th>
@@ -39,6 +40,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($users as $user)
                         <tr wire:key="user-{{ $user->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($users)</td>
                             <td class="px-4 py-3 font-medium">
                                 {{ $user->name }}
                                 @if ($user->id === auth()->id())
@@ -70,7 +72,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No users found.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No users found.</td></tr>
                     @endforelse
                 </tbody>
             </table>

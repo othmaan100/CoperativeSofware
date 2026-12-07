@@ -35,6 +35,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3">Type</th>
@@ -49,6 +50,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $req)
                         <tr wire:key="wd-{{ $req->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">
                                 {{ $req->member->full_name }}
                                 @if ($req->isForNextOfKin())
@@ -85,7 +87,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="9" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
+                        <tr><td colspan="10" class="px-4 py-6 text-center text-gray-500">No requests in this view.</td></tr>
                     @endforelse
                 </tbody>
             </table>

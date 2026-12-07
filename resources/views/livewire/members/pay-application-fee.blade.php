@@ -48,11 +48,13 @@
                 <p class="text-xs text-gray-500 mb-3">Paid but it still shows "Processing" or "Not completed"? Press <strong>Check payment</strong> to ask Paystack again before paying a second time.</p>
                 <table class="w-full text-sm">
                     <thead class="text-xs uppercase text-gray-500">
-                        <tr><th class="text-left py-1">Reference</th><th class="text-right py-1">Amount</th><th class="text-left py-1">Status</th><th class="text-left py-1">Date</th><th></th></tr>
+                        <tr>
+                            <th class="py-1">S/N</th><th class="text-left py-1">Reference</th><th class="text-right py-1">Amount</th><th class="text-left py-1">Status</th><th class="text-left py-1">Date</th><th></th></tr>
                     </thead>
                     <tbody>
                         @foreach ($member->applicationFeePayments->sortByDesc('initiated_at') as $payment)
                             <tr class="border-b last:border-0" wire:key="fee-payment-{{ $payment->id }}">
+                                <td class="py-1 text-xs text-gray-500">@serial()</td>
                                 <td class="py-1 font-mono text-xs">{{ $payment->reference }}</td>
                                 <td class="py-1 text-right">₦{{ number_format((float) $payment->amount, 2) }}</td>
                                 <td class="py-1">

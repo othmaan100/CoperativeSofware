@@ -156,25 +156,28 @@ class SavingsReports extends Component
 
     protected function writeDepartmentCsv($handle): void
     {
-        fputcsv($handle, ['Department', 'Total Savings']);
+        fputcsv($handle, ['S/N', 'Department', 'Total Savings']);
+        $serial = 0;
         foreach ($this->totalsByDepartment() as $row) {
-            fputcsv($handle, [$row->department, $row->total]);
+            fputcsv($handle, [++$serial, $row->department, $row->total]);
         }
     }
 
     protected function writeProductCsv($handle): void
     {
-        fputcsv($handle, ['Product', 'Total Savings']);
+        fputcsv($handle, ['S/N', 'Product', 'Total Savings']);
+        $serial = 0;
         foreach ($this->totalsByProduct() as $row) {
-            fputcsv($handle, [$row->product, $row->total]);
+            fputcsv($handle, [++$serial, $row->product, $row->total]);
         }
     }
 
     protected function writeTopSaversCsv($handle): void
     {
-        fputcsv($handle, ['Member', 'Staff ID', 'Account', 'Balance']);
+        fputcsv($handle, ['S/N', 'Member', 'Staff ID', 'Account', 'Balance']);
+        $serial = 0;
         foreach ($this->topSavers() as $account) {
-            fputcsv($handle, [$account->member->full_name, $account->member->staff_id, $account->account_no, $account->balance]);
+            fputcsv($handle, [++$serial, $account->member->full_name, $account->member->staff_id, $account->account_no, $account->balance]);
         }
     }
 
@@ -217,33 +220,37 @@ class SavingsReports extends Component
 
     protected function writeLowBalanceCsv($handle): void
     {
-        fputcsv($handle, ['Member', 'Staff ID', 'Account', 'Balance']);
+        fputcsv($handle, ['S/N', 'Member', 'Staff ID', 'Account', 'Balance']);
+        $serial = 0;
         foreach ($this->lowBalanceAlerts() as $account) {
-            fputcsv($handle, [$account->member->full_name, $account->member->staff_id, $account->account_no, $account->balance]);
+            fputcsv($handle, [++$serial, $account->member->full_name, $account->member->staff_id, $account->account_no, $account->balance]);
         }
     }
 
     protected function writeBatchesCsv($handle): void
     {
-        fputcsv($handle, ['Period', 'Status', 'Records', 'Total Amount', 'Posted At']);
+        fputcsv($handle, ['S/N', 'Period', 'Status', 'Records', 'Total Amount', 'Posted At']);
+        $serial = 0;
         foreach (ContributionBatch::latest()->get() as $batch) {
-            fputcsv($handle, [$batch->period, $batch->status, $batch->total_records, $batch->total_amount, $batch->posted_at]);
+            fputcsv($handle, [++$serial, $batch->period, $batch->status, $batch->total_records, $batch->total_amount, $batch->posted_at]);
         }
     }
 
     protected function writeWithdrawalsCsv($handle): void
     {
-        fputcsv($handle, ['Member', 'Requested', 'Approved', 'Status', 'Requested At', 'Disbursed At']);
+        fputcsv($handle, ['S/N', 'Member', 'Requested', 'Approved', 'Status', 'Requested At', 'Disbursed At']);
+        $serial = 0;
         foreach (WithdrawalRequest::with('member')->latest('requested_at')->get() as $wr) {
-            fputcsv($handle, [$wr->member->full_name, $wr->requested_amount, $wr->approved_amount, $wr->status, $wr->requested_at, $wr->disbursed_at]);
+            fputcsv($handle, [++$serial, $wr->member->full_name, $wr->requested_amount, $wr->approved_amount, $wr->status, $wr->requested_at, $wr->disbursed_at]);
         }
     }
 
     protected function writeReversalsCsv($handle): void
     {
-        fputcsv($handle, ['Original Txn', 'Reason', 'Initiated By', 'Authorized By', 'Status']);
+        fputcsv($handle, ['S/N', 'Original Txn', 'Reason', 'Initiated By', 'Authorized By', 'Status']);
+        $serial = 0;
         foreach (ReversalRequest::with(['initiatedBy', 'authorizedBy'])->latest('requested_at')->get() as $rev) {
-            fputcsv($handle, [$rev->original_transaction_id, $rev->reason, $rev->initiatedBy->name, $rev->authorizedBy?->name, $rev->status]);
+            fputcsv($handle, [++$serial, $rev->original_transaction_id, $rev->reason, $rev->initiatedBy->name, $rev->authorizedBy?->name, $rev->status]);
         }
     }
 

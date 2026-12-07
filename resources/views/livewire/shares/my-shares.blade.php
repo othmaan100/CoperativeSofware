@@ -38,11 +38,13 @@
                 <h3 class="font-semibold text-sm text-gray-700 dark:text-gray-300 mb-3">Pending Purchases</h3>
                 <table class="w-full text-sm">
                     <thead class="text-xs uppercase text-gray-500">
-                        <tr><th class="text-left py-1">Shares</th><th class="text-left py-1">Note</th><th class="text-left py-1">Logged</th></tr>
+                        <tr>
+                            <th class="py-1">S/N</th><th class="text-left py-1">Shares</th><th class="text-left py-1">Note</th><th class="text-left py-1">Logged</th></tr>
                     </thead>
                     <tbody>
                         @foreach ($pendingIntents as $intent)
                             <tr class="border-b last:border-0">
+                                <td class="py-1 text-gray-500">@serial($pendingIntents)</td>
                                 <td class="py-1">{{ $intent->shares_requested }}</td>
                                 <td class="py-1 text-gray-500">{{ $intent->note }}</td>
                                 <td class="py-1">{{ $intent->requested_at->format('d M Y') }}</td>
@@ -58,11 +60,13 @@
                 <h3 class="font-semibold text-sm text-gray-700 dark:text-gray-300 mb-3">Pending Withdrawals</h3>
                 <table class="w-full text-sm">
                     <thead class="text-xs uppercase text-gray-500">
-                        <tr><th class="text-left py-1">Shares Requested</th><th class="text-left py-1">Status</th><th class="text-left py-1">Requested</th></tr>
+                        <tr>
+                            <th class="py-1">S/N</th><th class="text-left py-1">Shares Requested</th><th class="text-left py-1">Status</th><th class="text-left py-1">Requested</th></tr>
                     </thead>
                     <tbody>
                         @foreach ($pendingWithdrawals as $wr)
                             <tr class="border-b last:border-0">
+                                <td class="py-1 text-gray-500">@serial($pendingWithdrawals)</td>
                                 <td class="py-1">{{ $wr->shares_requested }}</td>
                                 <td class="py-1">{{ ucwords(str_replace('_', ' ', $wr->status)) }}</td>
                                 <td class="py-1">{{ $wr->requested_at->format('d M Y') }}</td>
@@ -78,6 +82,7 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Date</th>
                             <th class="px-4 py-3">Type</th>
                             <th class="px-4 py-3 text-right">Shares</th>
@@ -89,6 +94,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($account->transactions as $txn)
                             <tr wire:key="txn-{{ $txn->id }}">
+                                <td class="px-4 py-3 text-gray-500">@serial($account->transactions)</td>
                                 <td class="px-4 py-3">{{ $txn->posted_at->format('d M Y') }}</td>
                                 <td class="px-4 py-3">{{ ucwords(str_replace('_', ' ', $txn->type)) }}</td>
                                 <td class="px-4 py-3 text-right">{{ $txn->shares_delta > 0 ? '+' : '' }}{{ $txn->shares_delta }}</td>
@@ -97,7 +103,7 @@
                                 <td class="px-4 py-3 text-right">{{ $txn->shares_after }} shares / ₦{{ number_format((float) $txn->balance_after, 2) }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No share transactions yet.</td></tr>
+                            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No share transactions yet.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

@@ -23,6 +23,7 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                         <tr>
+                            <th class="px-4 py-3">S/N</th>
                             <th class="px-4 py-3">Member</th>
                             <th class="px-4 py-3">From Loan</th>
                             <th class="px-4 py-3 text-right">Excess</th>
@@ -34,6 +35,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse ($awaitingProcessing as $reversal)
                             <tr wire:key="ready-{{ $reversal->id }}">
+                                <td class="px-4 py-3 text-gray-500">@serial($awaitingProcessing)</td>
                                 <td class="px-4 py-3">{{ $reversal->member->full_name }}<span class="block text-xs text-gray-500">{{ $reversal->member->staff_id }}</span></td>
                                 <td class="px-4 py-3">{{ $reversal->loan->loan_no }}</td>
                                 <td class="px-4 py-3 text-right font-semibold">₦{{ number_format((float) $reversal->amount, 2) }}</td>
@@ -56,7 +58,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">Nothing waiting to be processed.</td></tr>
+                            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">Nothing waiting to be processed.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -71,13 +73,15 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($awaitingChoice as $reversal)
                         <tr wire:key="waiting-{{ $reversal->id }}">
+                            <td class="py-2 pr-3 text-gray-500">@serial($awaitingChoice)</td>
                             <td class="py-2 pr-3">{{ $reversal->member->full_name }} <span class="text-xs text-gray-500">{{ $reversal->member->staff_id }}</span></td>
                             <td class="py-2 pr-3">Loan {{ $reversal->loan->loan_no }}</td>
                             <td class="py-2 pr-3 text-right">₦{{ number_format((float) $reversal->amount, 2) }}</td>
                             <td class="py-2 text-right text-xs text-gray-500">Since {{ $reversal->created_at->format('d M Y') }}</td>
                         </tr>
                     @empty
-                        <tr><td class="py-2 text-gray-500">None.</td></tr>
+                        <tr>
+                            <td class="py-2"></td><td class="py-2 text-gray-500">None.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -89,6 +93,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($completed as $reversal)
                         <tr wire:key="done-{{ $reversal->id }}">
+                            <td class="py-2 pr-3 text-gray-500">@serial($completed)</td>
                             <td class="py-2 pr-3">{{ $reversal->member->full_name }}</td>
                             <td class="py-2 pr-3">Loan {{ $reversal->loan->loan_no }}</td>
                             <td class="py-2 pr-3 text-right">₦{{ number_format((float) $reversal->amount, 2) }}</td>
@@ -98,7 +103,8 @@
                             <td class="py-2 text-right text-xs text-gray-500">{{ $reversal->processed_at?->format('d M Y') }} · {{ $reversal->processedBy?->name }}</td>
                         </tr>
                     @empty
-                        <tr><td class="py-2 text-gray-500">None yet.</td></tr>
+                        <tr>
+                            <td class="py-2"></td><td class="py-2 text-gray-500">None yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

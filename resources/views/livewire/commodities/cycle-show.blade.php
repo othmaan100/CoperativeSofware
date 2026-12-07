@@ -124,6 +124,7 @@
                             <table class="min-w-full text-sm">
                                 <thead class="text-left text-xs uppercase text-gray-500 bg-gray-50 dark:bg-gray-700 sticky top-0" style="z-index: 1;">
                                     <tr>
+                                        <th class="py-2 px-3">S/N</th>
                                         <th class="py-2 px-3">Item</th>
                                         <th class="py-2 px-3">Unit</th>
                                         <th class="py-2 px-3">Price per unit (₦)</th>
@@ -132,6 +133,7 @@
                                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                                     @forelse ($storeSkus as $key => $sku)
                                         <tr wire:key="sku-{{ $key }}" data-label="{{ mb_strtolower($sku->label) }}" x-show="visible($el)">
+                                            <td class="py-2 px-3 text-gray-500">@serial($storeSkus)</td>
                                             <td class="py-2 px-3">{{ trim($sku->item->description.($sku->item->type_brand ? ' ('.$sku->item->type_brand.')' : '')) }}</td>
                                             <td class="py-2 px-3">{{ $sku->unit }}</td>
                                             <td class="py-2 px-3">
@@ -144,10 +146,10 @@
                                             </td>
                                         </tr>
                                     @empty
-                                        <tr><td colspan="3" class="py-2 px-3 text-gray-500">No active catalogue items. Add items and their units in the Commodity Catalogue first.</td></tr>
+                                        <tr><td colspan="4" class="py-2 px-3 text-gray-500">No active catalogue items. Add items and their units in the Commodity Catalogue first.</td></tr>
                                     @endforelse
                                     <tr x-show="count('all') > 0 && count('visible') === 0" style="display: none;">
-                                        <td colspan="3" class="py-4 px-3 text-center text-gray-500">No items match. <button type="button" x-on:click="q = ''; show = 'all'" class="text-emerald-600 hover:underline">Clear search</button></td>
+                                        <td colspan="4" class="py-4 px-3 text-center text-gray-500">No items match. <button type="button" x-on:click="q = ''; show = 'all'" class="text-emerald-600 hover:underline">Clear search</button></td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -167,9 +169,11 @@
                             <table class="w-full text-sm">
                                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                                     @forelse ($cycleItems as $item)
-                                        <tr x-show="match(@js(mb_strtolower($item->label())))"><td class="py-1">{{ $item->label() }}</td><td class="py-1 text-right">₦{{ number_format((float) $item->unit_price, 2) }}</td></tr>
+                                        <tr x-show="match(@js(mb_strtolower($item->label())))">
+                                            <td class="py-1 text-gray-500">@serial($cycleItems)</td><td class="py-1">{{ $item->label() }}</td><td class="py-1 text-right">₦{{ number_format((float) $item->unit_price, 2) }}</td></tr>
                                     @empty
-                                        <tr><td class="py-1 text-gray-500">The Store Officer has not priced any items yet — members cannot request until they do.</td></tr>
+                                        <tr>
+                                            <td class="py-1"></td><td class="py-1 text-gray-500">The Store Officer has not priced any items yet — members cannot request until they do.</td></tr>
                                     @endforelse
                                 </tbody>
                             </table>
@@ -228,6 +232,7 @@
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="py-1">S/N</th>
                         <th class="text-left py-1">Item</th>
                         <th class="text-right py-1">Total Qty</th>
                         <th class="text-right py-1">Requests</th>
@@ -241,6 +246,7 @@
                     @forelse ($demand as $row)
                         @php $key = $row->key; @endphp
                         <tr class="border-b last:border-0" wire:key="demand-{{ $key }}">
+                            <td class="py-1 text-gray-500">@serial($demand)</td>
                             <td class="py-1">{{ $row->label }}</td>
                             <td class="py-1 text-right">{{ rtrim(rtrim(number_format($row->total_quantity, 2), '0'), '.') }}</td>
                             <td class="py-1 text-right">{{ $row->request_count }}</td>
@@ -261,7 +267,7 @@
                             @endif
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="py-2 text-gray-500">No items requested in this cycle.</td></tr>
+                        <tr><td colspan="6" class="py-2 text-gray-500">No items requested in this cycle.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -289,6 +295,7 @@
                         <table class="min-w-full text-sm">
                             <thead class="text-left text-xs uppercase text-gray-500">
                                 <tr>
+                                    <th class="py-2 pr-3">S/N</th>
                                     <th class="py-2 pr-3">Item</th>
                                     <th class="py-2 pr-3 text-right">Qty Requested</th>
                                     <th class="py-2 pr-3 text-right">Price Set</th>
@@ -304,6 +311,7 @@
                                         $qty = $item->quantityRequested();
                                     @endphp
                                     <tr wire:key="audit-{{ $item->id }}" class="{{ $changed ? 'bg-amber-50 dark:bg-amber-900/20' : '' }}">
+                                        <td class="py-2 pr-3 text-gray-500">@serial($cycleItems)</td>
                                         <td class="py-2 pr-3">{{ $item->label() }}</td>
                                         <td class="py-2 pr-3 text-right">{{ $qty + 0 }}</td>
                                         <td class="py-2 pr-3 text-right">₦{{ number_format((float) $item->unit_price, 2) }}</td>
@@ -339,6 +347,7 @@
                         <table class="min-w-full text-sm">
                             <thead class="text-left text-xs uppercase text-gray-500">
                                 <tr>
+                                    <th class="py-2 pr-3">S/N</th>
                                     <th class="py-2 pr-3">Item</th>
                                     <th class="py-2 pr-3 text-right">Qty Requested</th>
                                     <th class="py-2 pr-3">Good Condition</th>
@@ -354,6 +363,7 @@
                                         $short = is_numeric($good) && (float) $good < $requested;
                                     @endphp
                                     <tr wire:key="stock-{{ $item->id }}" class="{{ $short ? 'bg-amber-50 dark:bg-amber-900/20' : '' }}">
+                                        <td class="py-2 pr-3 text-gray-500">@serial($cycleItems)</td>
                                         <td class="py-2 pr-3">{{ $item->label() }}</td>
                                         <td class="py-2 pr-3 text-right">{{ $requested + 0 }}</td>
                                         <td class="py-2 pr-3">
@@ -386,6 +396,7 @@
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-xs uppercase text-gray-500">
                             <tr>
+                                <th class="py-2 pr-3">S/N</th>
                                 <th class="py-2 pr-3">Item</th>
                                 <th class="py-2 pr-3 text-right">Unit Price</th>
                                 <th class="py-2 pr-3 text-right">Requested</th>
@@ -404,6 +415,7 @@
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                             @foreach ($cycleItems as $item)
                                 <tr wire:key="summary-{{ $item->id }}">
+                                    <td class="py-2 pr-3 text-gray-500">@serial($cycleItems)</td>
                                     <td class="py-2 pr-3">{{ $item->label() }}</td>
                                     <td class="py-2 pr-3 text-right">
                                         ₦{{ number_format((float) $item->unit_price, 2) }}
@@ -452,6 +464,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Staff No.</th>
                         <th class="px-4 py-3 text-right">Subtotal</th>
@@ -464,6 +477,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $request)
                         <tr wire:key="req-{{ $request->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">{{ $request->member->full_name }}</td>
                             <td class="px-4 py-3 font-mono whitespace-nowrap">{{ $request->member->staff_id }}</td>
                             <td class="px-4 py-3 text-right">
@@ -495,7 +509,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No requests submitted.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No requests submitted.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -515,6 +529,7 @@
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-xs uppercase text-gray-500">
                             <tr>
+                                <th class="py-2 pr-3">S/N</th>
                                 <th class="py-2 pr-3">Item</th>
                                 <th class="py-2 pr-3 text-right">Requested</th>
                                 <th class="py-2 px-3 text-right whitespace-nowrap">Good Stock Left</th>
@@ -533,6 +548,7 @@
                                     $left = $releaseAvailable[$line->id] ?? null;
                                 @endphp
                                 <tr wire:key="release-line-{{ $line->id }}" class="{{ $none ? 'bg-red-50 dark:bg-red-900/20' : ($short ? 'bg-amber-50 dark:bg-amber-900/20' : '') }}">
+                                    <td class="py-2 pr-3 text-gray-500">@serial($releaseRequest->lines)</td>
                                     <td class="py-2 pr-3">{{ $line->label() }}<span class="block text-xs text-gray-500">{{ $line->unit_basis }}</span></td>
                                     <td class="py-2 pr-3 text-right">{{ (float) $line->quantity }}</td>
                                     <td class="py-2 px-3 text-right {{ $left !== null && $left < (float) $line->quantity ? 'text-amber-700 font-semibold' : '' }}">{{ $left === null ? '—' : $left + 0 }}</td>

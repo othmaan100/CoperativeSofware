@@ -14,6 +14,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Field</th>
                         <th class="px-4 py-3">Current</th>
@@ -25,6 +26,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($requests as $req)
                         <tr wire:key="cr-{{ $req->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($requests)</td>
                             <td class="px-4 py-3">
                                 <a href="{{ route('members.show', $req->member) }}" wire:navigate class="text-emerald-600 hover:underline">
                                     {{ $req->member->full_name }}
@@ -40,7 +42,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No pending change requests.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No pending change requests.</td></tr>
                     @endforelse
                 </tbody>
             </table>

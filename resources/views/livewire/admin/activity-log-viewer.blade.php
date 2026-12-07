@@ -46,6 +46,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">When</th>
                         <th class="px-4 py-3">Actor</th>
                         <th class="px-4 py-3">Action</th>
@@ -57,6 +58,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($logs as $log)
                         <tr wire:key="log-{{ $log->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($logs)</td>
                             <td class="px-4 py-3 whitespace-nowrap text-gray-500">{{ $log->created_at->format('d M Y, H:i:s') }}</td>
                             <td class="px-4 py-3">{{ $log->causer_name ?? 'System' }}</td>
                             <td class="px-4 py-3"><code class="text-xs bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded">{{ $log->action }}</code></td>
@@ -71,7 +73,7 @@
                             <td class="px-4 py-3 text-gray-500 text-xs">{{ $log->ip_address }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No activity recorded for this filter.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No activity recorded for this filter.</td></tr>
                     @endforelse
                 </tbody>
             </table>

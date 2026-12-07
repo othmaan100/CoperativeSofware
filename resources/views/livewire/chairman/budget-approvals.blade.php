@@ -21,6 +21,7 @@
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                             @foreach ($budget->lines as $line)
                                 <tr>
+                                    <td class="py-1 text-gray-500">@serial($budget->lines)</td>
                                     <td class="py-1">{{ $line->categoryLabel() }}</td>
                                     <td class="py-1 text-right">₦{{ number_format((float) $line->budgeted_amount, 2) }}</td>
                                 </tr>
@@ -44,6 +45,7 @@
             <table class="min-w-full text-sm mt-4">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Expense No.</th>
                         <th class="px-4 py-3">Category</th>
                         <th class="px-4 py-3">Description</th>
@@ -55,6 +57,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($pendingExpenses as $expense)
                         <tr wire:key="expense-{{ $expense->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($pendingExpenses)</td>
                             <td class="px-4 py-3 font-medium">{{ $expense->expense_no }}</td>
                             <td class="px-4 py-3">{{ $expense->budgetLine->categoryLabel() }}</td>
                             <td class="px-4 py-3">{{ $expense->description }}</td>
@@ -66,7 +69,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No expenses awaiting authorization.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No expenses awaiting authorization.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -94,6 +97,7 @@
             <table class="min-w-full text-sm mt-4">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Date</th>
                         <th class="px-4 py-3">Decision</th>
                         <th class="px-4 py-3">Item</th>
@@ -116,6 +120,7 @@
                             $isBudget = $subject instanceof \App\Models\Budget;
                         @endphp
                         <tr wire:key="decision-{{ $decision->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($decisions)</td>
                             <td class="px-4 py-3 whitespace-nowrap">{{ $decision->created_at->format('d M Y, g:i a') }}</td>
                             <td class="px-4 py-3">
                                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap {{ $decisionColor }}">{{ $decisionLabel }}</span>
@@ -145,7 +150,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No decisions recorded{{ $historyYear !== '' ? ' for this financial year' : '' }} yet.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No decisions recorded{{ $historyYear !== '' ? ' for this financial year' : '' }} yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

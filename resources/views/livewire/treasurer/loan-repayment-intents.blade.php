@@ -12,6 +12,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Loan</th>
                         <th class="px-4 py-3 text-right">Amount</th>
@@ -24,6 +25,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($intents as $intent)
                         <tr wire:key="intent-{{ $intent->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($intents)</td>
                             <td class="px-4 py-3">{{ $intent->member->full_name }}</td>
                             <td class="px-4 py-3">{{ $intent->loan->product->name }} — {{ $intent->loan->loan_no }}</td>
                             <td class="px-4 py-3 text-right">₦{{ number_format((float) $intent->amount, 2) }}</td>
@@ -42,7 +44,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No pending loan repayments.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No pending loan repayments.</td></tr>
                     @endforelse
                 </tbody>
             </table>

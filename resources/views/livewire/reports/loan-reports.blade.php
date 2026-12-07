@@ -32,18 +32,20 @@
             <h3 class="font-semibold mb-3">Portfolio by Product (active exposure)</h3>
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
-                    <tr><th class="text-left py-1">Product</th><th class="text-right py-1">Loans</th><th class="text-right py-1">Disbursed</th><th class="text-right py-1">Outstanding</th></tr>
+                    <tr>
+                        <th class="py-1">S/N</th><th class="text-left py-1">Product</th><th class="text-right py-1">Loans</th><th class="text-right py-1">Disbursed</th><th class="text-right py-1">Outstanding</th></tr>
                 </thead>
                 <tbody>
                     @forelse ($portfolio as $row)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($portfolio)</td>
                             <td class="py-1">{{ $row->product }}</td>
                             <td class="py-1 text-right">{{ $row->loan_count }}</td>
                             <td class="py-1 text-right">₦{{ number_format((float) $row->total_disbursed, 2) }}</td>
                             <td class="py-1 text-right">₦{{ number_format((float) $row->total_outstanding, 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="4" class="py-2 text-gray-500">No active loans yet.</td></tr>
+                        <tr><td colspan="5" class="py-2 text-gray-500">No active loans yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -53,11 +55,13 @@
             <h3 class="font-semibold mb-3">Overdue &amp; Defaulted Loans</h3>
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
-                    <tr><th class="text-left py-1">Member</th><th class="text-left py-1">Loan</th><th class="text-right py-1">Outstanding</th><th class="text-left py-1">Status</th><th class="text-right py-1">Days Overdue</th></tr>
+                    <tr>
+                        <th class="py-1">S/N</th><th class="text-left py-1">Member</th><th class="text-left py-1">Loan</th><th class="text-right py-1">Outstanding</th><th class="text-left py-1">Status</th><th class="text-right py-1">Days Overdue</th></tr>
                 </thead>
                 <tbody>
                     @forelse ($overdue as $loan)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($overdue)</td>
                             <td class="py-1">{{ $loan->member->full_name }}</td>
                             <td class="py-1">{{ $loan->loan_no }}</td>
                             <td class="py-1 text-right">₦{{ number_format((float) $loan->outstanding_balance, 2) }}</td>
@@ -65,7 +69,7 @@
                             <td class="py-1 text-right">{{ $loan->days_overdue }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="py-2 text-gray-500">No overdue or defaulted loans.</td></tr>
+                        <tr><td colspan="6" class="py-2 text-gray-500">No overdue or defaulted loans.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -75,11 +79,13 @@
             <h3 class="font-semibold mb-3">Guarantor Exposure</h3>
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
-                    <tr><th class="text-left py-1">Guarantor</th><th class="text-left py-1">Borrower</th><th class="text-left py-1">Loan</th><th class="text-right py-1">Pledged</th><th class="text-left py-1">Called?</th></tr>
+                    <tr>
+                        <th class="py-1">S/N</th><th class="text-left py-1">Guarantor</th><th class="text-left py-1">Borrower</th><th class="text-left py-1">Loan</th><th class="text-right py-1">Pledged</th><th class="text-left py-1">Called?</th></tr>
                 </thead>
                 <tbody>
                     @forelse ($guarantorExposure as $g)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($guarantorExposure)</td>
                             <td class="py-1">{{ $g->guarantorMember->full_name }}</td>
                             <td class="py-1">{{ $g->loan->member->full_name }}</td>
                             <td class="py-1">{{ $g->loan->loan_no }}</td>
@@ -87,7 +93,7 @@
                             <td class="py-1">{{ $g->called_at ? 'Called '.$g->called_at->format('d M Y') : 'No' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="py-2 text-gray-500">No accepted guarantees yet.</td></tr>
+                        <tr><td colspan="6" class="py-2 text-gray-500">No accepted guarantees yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -97,11 +103,13 @@
             <h3 class="font-semibold mb-3">Repayment Batch History</h3>
             <table class="w-full text-sm">
                 <thead class="text-xs uppercase text-gray-500">
-                    <tr><th class="text-left py-1">Period</th><th class="text-left py-1">Status</th><th class="text-right py-1">Records</th><th class="text-right py-1">Amount</th></tr>
+                    <tr>
+                        <th class="py-1">S/N</th><th class="text-left py-1">Period</th><th class="text-left py-1">Status</th><th class="text-right py-1">Records</th><th class="text-right py-1">Amount</th></tr>
                 </thead>
                 <tbody>
                     @foreach ($batches as $batch)
                         <tr class="border-b last:border-0">
+                            <td class="py-1 text-gray-500">@serial($batches)</td>
                             <td class="py-1">{{ $batch->period }}</td>
                             <td class="py-1">{{ ucfirst($batch->status) }}</td>
                             <td class="py-1 text-right">{{ $batch->total_records }}</td>

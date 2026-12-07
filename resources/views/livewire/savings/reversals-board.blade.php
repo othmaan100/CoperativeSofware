@@ -43,6 +43,7 @@
             <table class="min-w-full text-sm">
                 <thead class="bg-gray-50 dark:bg-gray-700 text-left text-xs uppercase text-gray-500">
                     <tr>
+                        <th class="px-4 py-3">S/N</th>
                         <th class="px-4 py-3">Member</th>
                         <th class="px-4 py-3">Original Txn</th>
                         <th class="px-4 py-3">Reason</th>
@@ -54,6 +55,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                     @forelse ($reversals as $rev)
                         <tr wire:key="rev-{{ $rev->id }}">
+                            <td class="px-4 py-3 text-gray-500">@serial($reversals)</td>
                             <td class="px-4 py-3">{{ $rev->originalTransaction->account->member->full_name }}</td>
                             <td class="px-4 py-3">#{{ $rev->original_transaction_id }} — ₦{{ number_format((float) $rev->originalTransaction->amount, 2) }}</td>
                             <td class="px-4 py-3 text-gray-500 max-w-[16rem] truncate">{{ $rev->reason }}</td>
@@ -69,7 +71,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-6 text-center text-gray-500">No reversal requests yet.</td></tr>
+                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No reversal requests yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>
