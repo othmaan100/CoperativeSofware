@@ -6,10 +6,12 @@ use App\Livewire\Concerns\FiltersByDateRange;
 use App\Models\ActivityLog;
 use App\Models\WithdrawalCondition;
 use App\Models\WithdrawalRequest;
+use App\Support\WithdrawalsCsv;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class WithdrawalsAuthorization extends Component
 {
@@ -117,8 +119,8 @@ class WithdrawalsAuthorization extends Component
         $this->closeModal();
     }
 
-    #[Layout('layouts.app')]
-    public function render()
+    /** The requests in the current tab (and date range), newest first. */
+    protected function filteredQuery()
     {
         $query = WithdrawalRequest::with(['member', 'account.product', 'treasurerReviewedBy', 'chairmanReviewedBy', 'disbursedBy']);
 
@@ -138,6 +140,27 @@ class WithdrawalsAuthorization extends Component
             $query->where('status', 'treasurer_approved')->latest('treasurer_reviewed_at');
         }
 
+        return $query->latest('id');
+    }
+
+    /**
+     * Download the requests in the current tab (and date range) as CSV,
+     * with the bank details each member gave.
+     */
+    public function export(): StreamedResponse
+    {
+        abort_unless(Auth::user()->can('chairman_authorize_withdrawal'), 403);
+
+        $label = $this->tab === 'history' ? 'history' : 'awaiting-authorization';
+
+        return WithdrawalsCsv::download($this->filteredQuery()->get(), "withdrawals-{$label}-".now()->format('Y-m-d_His').'.csv');
+    }
+
+    #[Layout('layouts.app')]
+    public function render()
+    {
+        $query = $this->filteredQuery();
+
         // Totals over every request in this tab (and date range), not just this page.
         $summary = (clone $query)->reorder()->toBase()->selectRaw("
             COUNT(*) as count,
@@ -152,7 +175,7 @@ class WithdrawalsAuthorization extends Component
 
         return view('livewire.chairman.withdrawals-authorization', [
             'summary' => $summary,
-            'requests' => $query->latest('id')->paginate(15),
+            'requests' => $query->paginate(15),
             'activeRequest' => $this->activeId ? WithdrawalRequest::with('account')->find($this->activeId) : null,
         ]);
     }

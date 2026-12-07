@@ -1089,4 +1089,56 @@ class SavingsWithdrawalTest extends TestCase
 
         Livewire::actingAs($treasurer)->test(WithdrawalsReview::class)->assertSee('Export CSV');
     }
+
+    public function test_chairman_exports_the_withdrawals_list_with_bank_details(): void
+    {
+        $chairman = User::factory()->create();
+        $chairman->assignRole('chairman');
+        $regular = SavingsProduct::where('code', SavingsProduct::REGULAR)->firstOrFail();
+
+        foreach ([['FCE200001', 'treasurer_approved', '0123456789', 20000], ['FCE200002', 'pending', '3012345678', 35000], ['FCE200003', 'disbursed', '2098765432', 15000]] as [$staffId, $status, $accountNo, $amount]) {
+            $member = $this->makeActiveMember(['staff_id' => $staffId]);
+            WithdrawalRequest::create([
+                'member_id' => $member->id,
+                'savings_account_id' => SavingsAccount::openFor($member, $regular)->id,
+                'requested_amount' => $amount,
+                'approved_amount' => $status === 'pending' ? null : $amount,
+                'bank_name' => 'Zenith Bank',
+                'account_number' => $accountNo,
+                'account_name' => "HOLDER {$staffId}",
+                'status' => $status,
+                'requested_at' => now(),
+                'treasurer_reviewed_at' => $status === 'pending' ? null : now(),
+                'disbursed_at' => $status === 'disbursed' ? now() : null,
+            ]);
+        }
+
+        $download = function (string $tab) use ($chairman) {
+            $this->actingAs($chairman);
+            $component = new WithdrawalsAuthorization();
+            $component->tab = $tab;
+            ob_start();
+            $component->export()->sendContent();
+
+            return array_map('str_getcsv', array_values(array_filter(explode("\n", ob_get_clean()))));
+        };
+
+        // Awaiting authorization: only the Treasurer-approved request, with its bank details.
+        $awaiting = $download('pending');
+        $this->assertSame(['S/N', 'Member', 'Staff No.', 'Type', 'Savings Account', 'Bank Name', 'Account Number', 'Account Name'], array_slice($awaiting[0], 0, 8));
+        $this->assertCount(3, $awaiting);
+        $this->assertSame(['FCE200001', 'Partial', 'Regular Savings', 'Zenith Bank', '="0123456789"', 'HOLDER FCE200001'], array_slice($awaiting[1], 2, 6));
+        $this->assertSame('20000.00', $awaiting[2][9]);
+
+        $history = $download('history');
+        $this->assertCount(3, $history);
+        $this->assertSame('FCE200003', $history[1][2]);
+
+        Livewire::actingAs($chairman)->test(WithdrawalsAuthorization::class)->assertSee('Export CSV');
+
+        // The Treasurer can't use the Chairman's export.
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+        Livewire::actingAs($treasurer)->test(WithdrawalsAuthorization::class)->assertForbidden();
+    }
 }
