@@ -340,10 +340,13 @@ new class extends Component
             @endcanany
 
             @canany(['treasurer_review_loan', 'post_loan_repayment_batch', 'confirm_loan_repayment', 'import_loans', 'chairman_authorize_loan', 'manage_loan_products', 'set_loan_interest_rates', 'manage_loan_limit_multiplier', 'open_loan_applications', 'manage_commodity_catalogue', 'manage_commodity_cycles', 'price_commodity_cycle', 'verify_commodity_cycle', 'approve_commodity_cycle', 'authorize_commodity_cycle', 'release_commodity_goods', 'manage_commodity_inventory', 'view_commodity_inventory'])
-                <x-sidebar-group label="Loans" :active="request()->routeIs(['treasurer.loans', 'treasurer.loan-repayment-batches.*', 'treasurer.loan-repayment-intents', 'treasurer.savings-loan-repayments', 'treasurer.loan-repayment-reversals','treasurer.loan-tenure-changes', 'treasurer.loan-imports.*', 'chairman.loans', 'chairman.loan-tenure-changes', 'admin.loan-products.*', 'commodities.*'])">
+                <x-sidebar-group label="Loans" :active="request()->routeIs(['treasurer.loans', 'treasurer.active-loans', 'treasurer.loan-repayment-batches.*', 'treasurer.loan-repayment-intents', 'treasurer.savings-loan-repayments', 'treasurer.loan-repayment-reversals','treasurer.loan-tenure-changes', 'treasurer.loan-imports.*', 'chairman.loans', 'chairman.loan-tenure-changes', 'admin.loan-products.*', 'commodities.*'])">
                     @can('treasurer_review_loan')
                         <x-sidebar-link :href="route('treasurer.loans')" :active="request()->routeIs('treasurer.loans')" wire:navigate>
                             {{ __('Loan Applications') }}
+                        </x-sidebar-link>
+                        <x-sidebar-link :href="route('treasurer.active-loans')" :active="request()->routeIs('treasurer.active-loans')" wire:navigate>
+                            {{ __('Active Loans') }}
                         </x-sidebar-link>
                     @endcan
 

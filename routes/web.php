@@ -139,6 +139,7 @@ Route::middleware('auth')->group(function () {
     Route::get('loans/guarantor-requests', GuarantorRequests::class)->name('loans.guarantor-requests');
 
     Route::get('treasurer/loans', LoanApplications::class)->name('treasurer.loans');
+    Route::get('treasurer/active-loans', \App\Livewire\Treasurer\ActiveLoans::class)->name('treasurer.active-loans');
     Route::get('treasurer/loan-repayment-batches', LoanRepaymentBatches::class)->name('treasurer.loan-repayment-batches.index');
     Route::get('treasurer/loan-repayment-batches/{batch}', LoanRepaymentBatchShow::class)->name('treasurer.loan-repayment-batches.show');
     Route::get('treasurer/loan-repayment-intents', LoanRepaymentIntents::class)->name('treasurer.loan-repayment-intents');

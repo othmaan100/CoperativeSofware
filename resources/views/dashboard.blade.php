@@ -167,6 +167,10 @@
                             <h4 class="font-medium text-slate-900 dark:text-white">Loan Applications</h4>
                             <p class="text-sm text-gray-500">Review, endorse and disburse member loans.</p>
                         </a>
+                        <a href="{{ route('treasurer.active-loans') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
+                            <h4 class="font-medium text-slate-900 dark:text-white">Active Loans</h4>
+                            <p class="text-sm text-gray-500">See every member's running cash and commodity loans and what is still owed.</p>
+                        </a>
                         <a href="{{ route('treasurer.loan-tenure-changes') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
                             <h4 class="font-medium text-slate-900 dark:text-white">Loan Tenure Changes</h4>
                             <p class="text-sm text-gray-500">Request a longer tenure for a member's active loan.</p>
