@@ -135,6 +135,8 @@
             <livewire:members.contribution-history :member="$member" :key="'member-contributions-'.$member->id.'-'.$member->approved_monthly_contribution" />
         @endif
 
+        <livewire:members.withdrawal-history :member="$member" :key="'member-withdrawals-'.$member->id" />
+
         <livewire:documents.documents-panel :documentable="$member" :key="'member-docs-'.$member->id" />
 
         {{-- Locked fields (Super Admin only) --}}
