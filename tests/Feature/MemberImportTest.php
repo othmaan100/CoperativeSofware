@@ -321,4 +321,97 @@ class MemberImportTest extends TestCase
             // Expected.
         }
     }
+
+    /** Two members, with dates the way Excel saves them on a US-set computer. */
+    protected function monthFirstCsv(): string
+    {
+        return $this->toCsv([
+            $this->csvRow(['staff_id' => 'FCE-A1', 'email' => 'a1@example.com', 'membership_date' => '6/1/2015', 'date_of_birth' => '5/1/1980', 'date_of_first_appointment' => '1/1/2005']),
+            $this->csvRow(['staff_id' => 'FCE-A2', 'email' => 'a2@example.com', 'membership_date' => '3/20/2016', 'date_of_birth' => '12/25/1979', 'date_of_first_appointment' => '9/14/2006']),
+        ]);
+    }
+
+    public function test_dates_resaved_by_excel_month_first_are_read_correctly(): void
+    {
+        $treasurer = $this->treasurer();
+        Livewire::actingAs($treasurer)->test(MemberImports::class)
+            ->set('file', UploadedFile::fake()->createWithContent('members.csv', $this->monthFirstCsv()))
+            ->call('processUpload');
+
+        $batch = MemberImportBatch::firstOrFail();
+        $this->assertCount(2, $batch->matchedRows());
+        $first = collect($batch->rows)->firstWhere('staff_id', 'FCE-A1');
+        $this->assertSame('2015-06-01', $first['membership_date'], '6/1/2015 in a month-first file is 1 June, not 6 January.');
+        $this->assertSame('1980-05-01', $first['date_of_birth']);
+
+        Livewire::actingAs($treasurer)->test(MemberImportShow::class, ['batch' => $batch])
+            ->assertSee('month first')
+            ->assertSee('01 Jun 2015')
+            ->assertSee('in file: 6/1/2015')
+            ->assertSee('25 Dec 1979')
+            ->call('import');
+
+        $this->assertSame('2016-03-20', Member::where('staff_id', 'FCE-A2')->firstOrFail()->membership_date->format('Y-m-d'));
+    }
+
+    public function test_re_uploading_the_file_after_editing_it_in_excel_keeps_the_same_dates(): void
+    {
+        $treasurer = $this->treasurer();
+        Livewire::actingAs($treasurer)->test(MemberImports::class)
+            ->set('file', UploadedFile::fake()->createWithContent('members.csv', $this->toCsv([
+                $this->csvRow(['staff_id' => 'FCE-A1', 'email' => 'a1@example.com', 'membership_date' => '2015-06-01', 'date_of_birth' => '1980-05-01', 'date_of_first_appointment' => '2005-01-01']),
+                $this->csvRow(['staff_id' => 'FCE-A2', 'email' => 'a2@example.com', 'membership_date' => '2016-03-20', 'date_of_birth' => '1979-12-25', 'date_of_first_appointment' => '2006-09-14']),
+            ])))
+            ->call('processUpload');
+
+        $batch = MemberImportBatch::firstOrFail();
+        $before = collect($batch->rows)->map(fn ($r) => [$r['membership_date'], $r['date_of_birth'], $r['date_of_first_appointment']])->all();
+        $this->assertSame([['2015-06-01', '1980-05-01', '2005-01-01'], ['2016-03-20', '1979-12-25', '2006-09-14']], $before);
+
+        // Nothing is flagged, but the re-upload form is still offered.
+        Livewire::actingAs($treasurer)->test(MemberImportShow::class, ['batch' => $batch])
+            ->assertSee('Re-upload Corrected File')
+            ->set('replacementFile', UploadedFile::fake()->createWithContent('members.csv', $this->monthFirstCsv()))
+            ->call('reupload')
+            ->assertHasNoErrors();
+
+        $after = collect($batch->fresh()->rows)->map(fn ($r) => [$r['membership_date'], $r['date_of_birth'], $r['date_of_first_appointment']])->all();
+        $this->assertSame($before, $after, 'The same dates, saved month-first by Excel, must read back the same.');
+    }
+
+    public function test_a_file_mixing_day_first_and_month_first_dates_flags_the_odd_ones(): void
+    {
+        $treasurer = $this->treasurer();
+        Livewire::actingAs($treasurer)->test(MemberImports::class)
+            ->set('file', UploadedFile::fake()->createWithContent('members.csv', $this->toCsv([
+                $this->csvRow(['staff_id' => 'FCE-B1', 'email' => 'b1@example.com', 'date_of_birth' => '15/03/1980']),
+                $this->csvRow(['staff_id' => 'FCE-B2', 'email' => 'b2@example.com', 'date_of_birth' => '6/15/1985']),
+            ])))
+            ->call('processUpload');
+
+        $rows = collect(MemberImportBatch::firstOrFail()->rows)->keyBy('staff_id');
+        $this->assertTrue($rows['FCE-B1']['matched']);
+        $this->assertSame('1980-03-15', $rows['FCE-B1']['date_of_birth']);
+        $this->assertFalse($rows['FCE-B2']['matched']);
+        $this->assertStringContainsString('"6/15/1985" is written month first', $rows['FCE-B2']['error']);
+    }
+
+    public function test_other_excel_date_styles_are_understood_and_future_dates_flagged(): void
+    {
+        $treasurer = $this->treasurer();
+        Livewire::actingAs($treasurer)->test(MemberImports::class)
+            ->set('file', UploadedFile::fake()->createWithContent('members.csv', $this->toCsv([
+                $this->csvRow(['staff_id' => 'FCE-C1', 'email' => 'c1@example.com', 'date_of_birth' => '15-Mar-1980', 'membership_date' => '01/06/2015 00:00', 'date_of_first_appointment' => '14/09/06']),
+                $this->csvRow(['staff_id' => 'FCE-C2', 'email' => 'c2@example.com', 'membership_date' => '01/01/2999']),
+            ])))
+            ->call('processUpload');
+
+        $rows = collect(MemberImportBatch::firstOrFail()->rows)->keyBy('staff_id');
+        $this->assertTrue($rows['FCE-C1']['matched'], (string) $rows['FCE-C1']['error']);
+        $this->assertSame('1980-03-15', $rows['FCE-C1']['date_of_birth']);
+        $this->assertSame('2015-06-01', $rows['FCE-C1']['membership_date']);
+        $this->assertSame('2006-09-14', $rows['FCE-C1']['date_of_first_appointment']);
+        $this->assertFalse($rows['FCE-C2']['matched']);
+        $this->assertStringContainsString('Membership date 01/01/2999 is in the future.', $rows['FCE-C2']['error']);
+    }
 }

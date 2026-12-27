@@ -27,14 +27,40 @@
             @endif
         </div>
 
-        @if ($batch->status !== 'imported' && count($batch->flaggedRows()) > 0)
+        @if ($batch->status !== 'imported')
             <form wire:submit="reupload" class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-3">
                 <h3 class="font-semibold">Re-upload Corrected File</h3>
-                <p class="text-xs text-gray-500">Fix the flagged rows in your spreadsheet and re-upload the whole file — it replaces this batch's data.</p>
+                <p class="text-xs text-gray-500">Fix the flagged rows (or any wrong dates) in your spreadsheet and re-upload the whole file — it replaces this batch's data and is checked again.</p>
                 <input wire:model="replacementFile" type="file" accept=".csv,text/csv" class="block w-full text-sm" />
                 <x-input-error :messages="$errors->get('replacementFile')" class="mt-1" />
                 <x-secondary-button wire:loading.attr="disabled">Replace &amp; Re-validate</x-secondary-button>
             </form>
+        @endif
+
+        @php
+            $dateOrder = collect($batch->rows ?? [])->pluck('date_order')->filter()->first();
+            $hasDates = collect($batch->rows ?? [])->contains(fn ($r) => ($r['membership_date'] ?? null) || ($r['date_of_birth'] ?? null) || ($r['date_of_first_appointment'] ?? null)
+                || collect($r['raw_dates'] ?? [])->filter()->isNotEmpty());
+        @endphp
+        @if ($hasDates)
+            <div class="rounded-md px-4 py-3 text-sm {{ in_array($dateOrder, ['dmy', 'mdy'], true) || $dateOrder === null ? 'bg-blue-50 border border-blue-200 text-blue-800' : 'bg-amber-50 border border-amber-200 text-amber-800' }}">
+                @switch($dateOrder)
+                    @case('mdy')
+                        Dates in this file are written <strong>month first</strong> (MM/DD/YYYY), as Excel saves them on a computer set to US format, and were read that way.
+                        @break
+                    @case('dmy')
+                        Dates in this file are written <strong>day first</strong> (DD/MM/YYYY) and were read that way.
+                        @break
+                    @case('mixed')
+                        This file has dates written <strong>both day first and month first</strong>. They were read as DD/MM/YYYY; the month-first ones are flagged — correct them and re-upload.
+                        @break
+                    @case('ambiguous')
+                        Every slashed date in this file could be read either way (no day above 12), so they were read as <strong>DD/MM/YYYY</strong>. Check the dates below before importing; if they are wrong, save the dates as YYYY-MM-DD and re-upload.
+                        @break
+                    @default
+                        Check the dates below before importing. They are shown as read from the file.
+                @endswitch
+            </div>
         @endif
 
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
@@ -45,6 +71,9 @@
                         <th class="px-4 py-3">Staff ID</th>
                         <th class="px-4 py-3">Name</th>
                         <th class="px-4 py-3">Department</th>
+                        <th class="px-4 py-3">Membership Date</th>
+                        <th class="px-4 py-3">Date of Birth</th>
+                        <th class="px-4 py-3">First Appointment</th>
                         <th class="px-4 py-3 text-right">Preferred Contribution</th>
                         <th class="px-4 py-3 text-right">Opening Balance</th>
                         <th class="px-4 py-3">Status</th>
@@ -57,7 +86,21 @@
                             <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
                             <td class="px-4 py-3">{{ $row['full_name'] }}</td>
                             <td class="px-4 py-3">{{ $row['department'] }}</td>
-                            <td class="px-4 py-3 text-right">{{ is_numeric($row['preferred_monthly_contribution'] ?? null) ? '₦'.number_format((float) $row['preferred_monthly_contribution'], 2) : '—' }}</td>
+                            @foreach (['membership_date', 'date_of_birth', 'date_of_first_appointment'] as $dateColumn)
+                                @php($raw = $row['raw_dates'][$dateColumn] ?? null)
+                                <td class="px-4 py-3 whitespace-nowrap">
+                                    @if ($row[$dateColumn] ?? null)
+                                        {{ \Illuminate\Support\Carbon::parse($row[$dateColumn])->format('d M Y') }}
+                                        @if ($raw)
+                                            <div class="text-xs text-gray-500">in file: {{ $raw }}</div>
+                                        @endif
+                                    @elseif ($raw)
+                                        <span class="text-red-700">{{ $raw }}</span>
+                                    @else
+                                        —
+                                    @endif
+                                </td>
+                            @endforeach                            <td class="px-4 py-3 text-right">{{ is_numeric($row['preferred_monthly_contribution'] ?? null) ? '₦'.number_format((float) $row['preferred_monthly_contribution'], 2) : '—' }}</td>
                             <td class="px-4 py-3 text-right">{{ is_numeric($row['current_savings_balance'] ?? null) ? '₦'.number_format((float) $row['current_savings_balance'], 2) : '—' }}</td>
                             <td class="px-4 py-3">
                                 @if ($row['matched'])
@@ -68,7 +111,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
+                        <tr><td colspan="10" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
                     @endforelse
                 </tbody>
             </table>

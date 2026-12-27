@@ -66,19 +66,31 @@ class MemberImportBatch extends Model
         $header = Csv::readHeader($handle);
         $columnIndex = array_flip($header);
 
+        $lines = [];
         while (($line = fgetcsv($handle)) !== false) {
-            if (count(array_filter($line, fn ($v) => trim((string) $v) !== '')) === 0) {
-                continue; // skip blank lines
+            if (count(array_filter($line, fn ($v) => trim((string) $v) !== '')) > 0) {
+                $lines[] = $line; // blank lines are skipped
             }
+        }
+        fclose($handle);
 
+        // Excel rewrites dates in the computer's own format when the file is
+        // saved, so 2015-06-01 can come back as 6/1/2015 (month first). Work
+        // out from the whole file which way round its dates are written.
+        $dateColumns = ['membership_date', 'date_of_birth', 'date_of_first_appointment'];
+        $detected = Csv::detectDateOrder(collect($lines)->flatMap(fn ($line) => collect($dateColumns)
+            ->map(fn ($column) => isset($columnIndex[$column]) ? ($line[$columnIndex[$column]] ?? '') : '')));
+        $order = $detected === 'mdy' ? 'mdy' : 'dmy';
+
+        foreach ($lines as $line) {
             $get = fn (string $column) => isset($columnIndex[$column], $line[$columnIndex[$column]])
                 ? trim((string) $line[$columnIndex[$column]])
                 : '';
 
             $dates = [];
-            foreach (['membership_date', 'date_of_birth', 'date_of_first_appointment'] as $dateColumn) {
+            foreach ($dateColumns as $dateColumn) {
                 $raw = $get($dateColumn);
-                $dates[$dateColumn] = ['raw' => $raw, 'value' => $raw === '' ? null : Csv::parseDate($raw)];
+                $dates[$dateColumn] = ['raw' => $raw, 'value' => $raw === '' ? null : Csv::parseDate($raw, $order)];
             }
 
             $data = [
@@ -117,8 +129,13 @@ class MemberImportBatch extends Model
             }
 
             foreach ($dates as $dateColumn => $date) {
+                $label = ucfirst(str_replace('_', ' ', $dateColumn));
                 if ($date['raw'] !== '' && $date['value'] === null) {
-                    $errors[] = ucfirst(str_replace('_', ' ', $dateColumn))." \"{$date['raw']}\" is not a valid date (use DD/MM/YYYY or YYYY-MM-DD).";
+                    $errors[] = $detected === 'mixed' && Csv::parseDate($date['raw'], 'mdy') !== null
+                        ? "{$label} \"{$date['raw']}\" is written month first, but other dates in this file are day first. Write it as DD/MM/YYYY."
+                        : "{$label} \"{$date['raw']}\" is not a valid date (use DD/MM/YYYY or YYYY-MM-DD).";
+                } elseif ($date['value'] !== null && $date['value'] > now()->toDateString()) {
+                    $errors[] = "{$label} ".\Illuminate\Support\Carbon::parse($date['value'])->format('d/m/Y').' is in the future.';
                 }
             }
 
@@ -177,11 +194,12 @@ class MemberImportBatch extends Model
                 $seenMembershipNos[$data['membership_no']] = true;
             }
 
+            $data['raw_dates'] = array_map(fn ($date) => $date['raw'], $dates);
+            $data['date_order'] = $detected ?? 'ambiguous';
             $data['matched'] = empty($errors);
             $data['error'] = empty($errors) ? null : implode(' ', $errors);
             $rows[] = $data;
         }
-        fclose($handle);
 
         return $rows;
     }
