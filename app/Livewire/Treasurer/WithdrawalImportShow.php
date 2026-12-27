@@ -19,6 +19,9 @@ class WithdrawalImportShow extends Component
 
     public $replacementFile;
 
+    /** Filters both row lists by staff ID, name, amount, date, line, reference or problem. */
+    public string $search = '';
+
     public function mount(WithdrawalImportBatch $batch): void
     {
         abort_unless(Auth::user()->can('post_contribution_batch'), 403);
@@ -87,6 +90,50 @@ class WithdrawalImportShow extends Component
     #[Layout('layouts.app')]
     public function render()
     {
-        return view('livewire.treasurer.withdrawal-import-show');
+        $matched = $this->batch->matchedRows();
+        $flagged = $this->batch->flaggedRows();
+
+        return view('livewire.treasurer.withdrawal-import-show', [
+            'matched' => $matched,
+            'flagged' => $flagged,
+            'shownMatched' => $this->filterRows($matched)->sortBy('withdrawal_date')->values(),
+            'shownFlagged' => $this->filterRows($flagged)->values(),
+        ]);
+    }
+
+    /** The rows matching the search: every word must appear somewhere in the row. */
+    protected function filterRows(array $rows)
+    {
+        $words = preg_split('/\s+/', mb_strtolower(trim($this->search)), -1, PREG_SPLIT_NO_EMPTY);
+
+        return collect($rows)->filter(function (array $row) use ($words) {
+            if ($words === []) {
+                return true;
+            }
+
+            $date = ! empty($row['withdrawal_date']) ? \Illuminate\Support\Carbon::parse($row['withdrawal_date']) : null;
+            $amount = isset($row['amount']) && $row['amount'] !== null ? (float) $row['amount'] : null;
+            $haystack = mb_strtolower(implode(' ', array_filter([
+                $row['line'] ?? null,
+                $row['staff_id'] ?? null,
+                $row['member_name'] ?? null,
+                $row['reference'] ?? null,
+                $row['type'] ?? null,
+                $row['error'] ?? null,
+                $amount !== null ? number_format($amount, 2).' '.number_format($amount, 2, '.', '').' '.rtrim(rtrim(number_format($amount, 2, '.', ''), '0'), '.') : null,
+                $date?->format('d/m/Y'),
+                $date?->format('Y-m-d'),
+                $date?->format('d M Y'),
+                $date?->format('F Y'),
+            ], fn ($v) => $v !== null && $v !== '')));
+
+            foreach ($words as $word) {
+                if (! str_contains($haystack, $word)) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
     }
 }

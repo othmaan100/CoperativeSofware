@@ -248,4 +248,48 @@ class WithdrawalImportTest extends TestCase
 
         Livewire::actingAs($user)->test(WithdrawalImports::class)->assertForbidden();
     }
+
+    public function test_the_import_lists_can_be_searched(): void
+    {
+        $row = fn (int $line, string $staff, ?string $name, ?float $amount, ?string $date, bool $matched, ?string $error = null, string $reference = '') => [
+            'line' => $line, 'staff_id' => $staff, 'member_name' => $name, 'member_id' => null, 'amount' => $amount,
+            'withdrawal_date' => $date, 'type' => 'partial', 'reference' => $reference, 'matched' => $matched, 'error' => $error,
+        ];
+        $batch = WithdrawalImportBatch::create([
+            'uploaded_by' => $this->treasurer->id, 'file_path' => 'x', 'status' => 'validated', 'total_records' => 4, 'total_amount' => 35000,
+            'rows' => [
+                $row(2, 'FCE500', 'Hauwa Sani', 15000, '2025-07-01', true, reference: 'CHQ-881'),
+                $row(3, 'FCE777', 'Musa Bello', 20000, '2025-08-14', true),
+                $row(4, 'FCE900', 'Grace Okafor', 5000, '2025-09-02', true),
+                $row(5, 'NOPE', null, 1000, '2025-07-01', false, 'No member found for this Staff ID.'),
+            ],
+        ]);
+
+        $page = Livewire::actingAs($this->treasurer)->test(WithdrawalImportShow::class, ['batch' => $batch])
+            ->assertSee('Search the list')
+            ->assertSee('Musa Bello')
+            ->assertSee('Grace Okafor');
+
+        // By name, case-insensitively; the summary counts stay for the whole file.
+        $page->set('search', 'musa')
+            ->assertSee('Musa Bello')
+            ->assertDontSee('Grace Okafor')
+            ->assertDontSee('Hauwa Sani')
+            ->assertSee('Showing 1 of 3 valid rows and 0 of 1 flagged')
+            ->assertSee('No flagged rows match your search.')
+            ->assertSee('20,000.00.');
+
+        // By staff ID, amount, date, reference and problem.
+        $page->set('search', 'FCE900')->assertSee('Grace Okafor')->assertDontSee('Musa Bello');
+        $page->set('search', '20,000')->assertSee('Musa Bello')->assertDontSee('Grace Okafor');
+        $page->set('search', '14/08/2025')->assertSee('Musa Bello')->assertDontSee('Hauwa Sani');
+        $page->set('search', 'chq-881')->assertSee('Hauwa Sani')->assertDontSee('Musa Bello');
+        $page->set('search', 'no member')->assertSee('NOPE')->assertDontSee('Musa Bello')->assertSee('No rows match your search.');
+
+        // Every word must match.
+        $page->set('search', 'hauwa 15000')->assertSee('Hauwa Sani');
+        $page->set('search', 'hauwa 20000')->assertDontSee('Hauwa Sani');
+
+        $page->set('search', '')->assertSee('Musa Bello')->assertSee('Grace Okafor')->assertDontSee('Showing');
+    }
 }

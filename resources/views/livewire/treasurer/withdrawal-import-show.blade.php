@@ -3,11 +3,6 @@
         <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200">Withdrawal Import #{{ $batch->id }}</h2>
     </x-slot>
 
-    @php
-        $matched = $batch->matchedRows();
-        $flagged = $batch->flaggedRows();
-    @endphp
-
     <div class="py-8 max-w-6xl mx-auto sm:px-6 lg:px-8 space-y-6">
         @if (session('status'))
             <div class="bg-green-100 border border-green-300 text-green-800 rounded-md px-4 py-3 text-sm">{{ session('status') }}</div>
@@ -52,6 +47,22 @@
             @endif
         </div>
 
+        <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 flex flex-wrap items-end gap-3">
+            <div class="flex-1" style="min-width: 240px">
+                <x-input-label for="search" value="Search the list" />
+                <x-text-input id="search" wire:model.live.debounce.300ms="search" type="search" class="mt-1 block w-full" placeholder="Staff ID, name, amount, date (dd/mm/yyyy), reference or problem" />
+            </div>
+            @if (trim($search) !== '')
+                <x-secondary-button wire:click="$set('search', '')">Clear</x-secondary-button>
+                @php
+                    $shownSummary = 'Showing '.$shownMatched->count().' of '.count($matched).' '.($batch->status === 'posted' ? 'recorded' : 'valid').' '.\Illuminate\Support\Str::plural('row', count($matched))
+                        .(count($flagged) ? ' and '.$shownFlagged->count().' of '.count($flagged).' flagged' : '')
+                        .' — total ₦'.number_format((float) $shownMatched->sum('amount'), 2).'.';
+                @endphp
+                <p class="text-sm text-gray-500 w-full">{{ $shownSummary }}</p>
+            @endif
+        </div>
+
         @if (count($flagged))
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-x-auto">
                 <h3 class="font-semibold px-4 pt-4 text-red-700">Flagged Rows</h3>
@@ -68,9 +79,9 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                        @foreach ($flagged as $row)
+                        @forelse ($shownFlagged as $row)
                             <tr>
-                                <td class="px-4 py-3 text-gray-500">@serial($flagged)</td>
+                                <td class="px-4 py-3 text-gray-500">@serial()</td>
                                 <td class="px-4 py-3">{{ $row['line'] }}</td>
                                 <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
                                 <td class="px-4 py-3">{{ $row['member_name'] ?? '—' }}</td>
@@ -78,7 +89,9 @@
                                 <td class="px-4 py-3 pl-6 whitespace-nowrap">{{ $row['withdrawal_date'] ? \Illuminate\Support\Carbon::parse($row['withdrawal_date'])->format('d/m/Y') : '—' }}</td>
                                 <td class="px-4 py-3 text-red-700">{{ $row['error'] }}</td>
                             </tr>
-                        @endforeach
+                        @empty
+                            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-500">No flagged rows match your search.</td></tr>
+                        @endforelse
                     </tbody>
                 </table>
             </div>
@@ -100,7 +113,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                    @forelse (collect($matched)->sortBy('withdrawal_date') as $row)
+                    @forelse ($shownMatched as $row)
                         <tr>
                             <td class="px-4 py-3 text-gray-500">@serial()</td>
                             <td class="px-4 py-3">{{ $row['line'] }}</td>
@@ -112,7 +125,7 @@
                             <td class="px-4 py-3 text-gray-500">{{ $row['reference'] ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">No valid rows.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-6 text-center text-gray-500">{{ trim($search) !== '' && count($matched) ? 'No rows match your search.' : 'No valid rows.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>
