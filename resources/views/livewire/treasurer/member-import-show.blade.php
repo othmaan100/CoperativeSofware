@@ -39,7 +39,7 @@
 
         @php
             $dateOrder = collect($batch->rows ?? [])->pluck('date_order')->filter()->first();
-            $hasDates = collect($batch->rows ?? [])->contains(fn ($r) => ($r['membership_date'] ?? null) || ($r['date_of_birth'] ?? null) || ($r['date_of_first_appointment'] ?? null)
+            $hasDates = collect($batch->rows ?? [])->contains(fn ($r) => ($r['membership_date'] ?? null) || ($r['date_of_first_appointment'] ?? null)
                 || collect($r['raw_dates'] ?? [])->filter()->isNotEmpty());
         @endphp
         @if ($hasDates)
@@ -72,7 +72,6 @@
                         <th class="px-4 py-3">Name</th>
                         <th class="px-4 py-3">Department</th>
                         <th class="px-4 py-3">Membership Date</th>
-                        <th class="px-4 py-3">Date of Birth</th>
                         <th class="px-4 py-3">First Appointment</th>
                         <th class="px-4 py-3 text-right">Preferred Contribution</th>
                         <th class="px-4 py-3 text-right">Opening Balance</th>
@@ -86,7 +85,7 @@
                             <td class="px-4 py-3">{{ $row['staff_id'] }}</td>
                             <td class="px-4 py-3">{{ $row['full_name'] }}</td>
                             <td class="px-4 py-3">{{ $row['department'] }}</td>
-                            @foreach (['membership_date', 'date_of_birth', 'date_of_first_appointment'] as $dateColumn)
+                            @foreach (['membership_date', 'date_of_first_appointment'] as $dateColumn)
                                 @php($raw = $row['raw_dates'][$dateColumn] ?? null)
                                 <td class="px-4 py-3 whitespace-nowrap">
                                     @if ($row[$dateColumn] ?? null)
@@ -111,7 +110,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="10" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
+                        <tr><td colspan="9" class="px-4 py-6 text-center text-gray-500">No rows.</td></tr>
                     @endforelse
                 </tbody>
             </table>

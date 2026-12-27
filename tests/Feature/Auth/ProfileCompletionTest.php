@@ -79,6 +79,14 @@ class ProfileCompletionTest extends TestCase
         $this->actingAs($member->user)->get(route('dashboard'))->assertOk();
     }
 
+    public function test_a_member_missing_only_the_date_of_birth_is_not_redirected(): void
+    {
+        $member = Member::factory()->create(['user_id' => User::factory()->create()->id, 'date_of_birth' => null]);
+
+        $this->assertNotContains('date_of_birth', $member->missingProfileFields());
+        $this->actingAs($member->user)->get(route('dashboard'))->assertOk();
+    }
+
     public function test_super_admin_without_a_member_profile_is_never_redirected(): void
     {
         $admin = User::factory()->create();
@@ -94,7 +102,7 @@ class ProfileCompletionTest extends TestCase
         $component = Livewire::actingAs($member->user)->test(CompleteProfile::class);
 
         $this->assertEqualsCanonicalizing(
-            ['phone_1', 'email', 'gender', 'date_of_birth', 'marital_status', 'home_address', 'nok_name', 'nok_relationship', 'nok_phone'],
+            ['phone_1', 'email', 'gender', 'marital_status', 'home_address', 'nok_name', 'nok_relationship', 'nok_phone'],
             $component->get('missing')
         );
 

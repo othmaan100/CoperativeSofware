@@ -40,7 +40,7 @@ class Member extends Model
      * deliberately excluded — those are filled in by a Super Admin.
      */
     public const PROFILE_COMPLETION_FIELDS = [
-        'phone_1', 'email', 'gender', 'date_of_birth', 'marital_status', 'home_address',
+        'phone_1', 'email', 'gender', 'marital_status', 'home_address',
     ];
 
     protected $fillable = [

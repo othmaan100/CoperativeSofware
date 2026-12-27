@@ -203,7 +203,7 @@ class MemberImportTest extends TestCase
         $this->assertStringEndsWith('@no-email.fcetpcoop.local', $member->user->email);
 
         $this->assertEqualsCanonicalizing(
-            ['phone_1', 'email', 'gender', 'date_of_birth', 'marital_status', 'home_address', 'nok_name', 'nok_relationship', 'nok_phone'],
+            ['phone_1', 'email', 'gender', 'marital_status', 'home_address', 'nok_name', 'nok_relationship', 'nok_phone'],
             $member->missingProfileFields()
         );
     }
@@ -294,6 +294,23 @@ class MemberImportTest extends TestCase
         $this->assertStringContainsString('Membership date "31/02/2025" is not a valid date', $batch->flaggedRows()[0]['error']);
     }
 
+    public function test_import_page_has_no_date_of_birth_column(): void
+    {
+        $treasurer = $this->treasurer();
+        $row = $this->csvRow(['staff_id' => 'FCE-D1', 'email' => 'd1@example.com', 'membership_date' => '19-11-2026', 'date_of_first_appointment' => '26-09-06']);
+        unset($row['date_of_birth']);
+        $csv = implode(',', array_keys($row))."\n".implode(',', $row)."\n";
+        Livewire::actingAs($treasurer)->test(MemberImports::class)
+            ->set('file', UploadedFile::fake()->createWithContent('members.csv', $csv))->call('processUpload');
+        $batch = MemberImportBatch::firstOrFail();
+        $this->assertCount(1, $batch->matchedRows());
+
+        Livewire::actingAs($treasurer)->test(MemberImportShow::class, ['batch' => $batch])
+            ->assertSee('First Appointment')
+            ->assertSee('26 Sep 2006')
+            ->assertDontSee('Date of Birth');
+    }
+
     public function test_template_no_longer_includes_a_date_of_birth_column(): void
     {
         $this->actingAs($this->treasurer());
@@ -348,7 +365,7 @@ class MemberImportTest extends TestCase
             ->assertSee('month first')
             ->assertSee('01 Jun 2015')
             ->assertSee('in file: 6/1/2015')
-            ->assertSee('25 Dec 1979')
+            ->assertSee('14 Sep 2006')
             ->call('import');
 
         $this->assertSame('2016-03-20', Member::where('staff_id', 'FCE-A2')->firstOrFail()->membership_date->format('Y-m-d'));

@@ -125,7 +125,8 @@ class ChangeRequests extends Component
             abort(403, 'This field is locked and cannot be updated via a change request.');
         }
 
-        $member->update([$field => $request->new_value]);
+        $value = $request->new_value === '' && in_array($field, ['date_of_birth', 'date_of_first_appointment'], true) ? null : $request->new_value;
+        $member->update([$field => $value]);
     }
 
     #[Layout('layouts.app')]

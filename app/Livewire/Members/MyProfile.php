@@ -98,7 +98,7 @@ class MyProfile extends Component
     {
         return [
             'full_name' => ['required', 'string', 'max:255'],
-            'date_of_birth' => ['required', 'date'],
+            'date_of_birth' => ['nullable', 'date', 'before:today'],
             'gender' => ['required', 'in:male,female'],
             'ippis_number' => ['nullable', 'string', 'max:50'],
             'marital_status' => ['required', 'in:single,married,divorced,widowed'],

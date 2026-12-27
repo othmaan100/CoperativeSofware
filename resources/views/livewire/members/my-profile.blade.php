@@ -65,7 +65,7 @@
                     <x-input-error :messages="$errors->get('full_name')" class="mt-1" />
                 </div>
                 <div>
-                    <x-input-label for="date_of_birth" value="Date of Birth" />
+                    <x-input-label for="date_of_birth" value="Date of Birth (optional)" />
                     <x-text-input id="date_of_birth" wire:model="date_of_birth" type="date" class="mt-1 block w-full" />
                 </div>
                 <div>
