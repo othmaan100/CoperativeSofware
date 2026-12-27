@@ -153,6 +153,39 @@ class MemberManagementTest extends TestCase
         ];
     }
 
+    public function test_application_can_be_submitted_without_a_date_of_birth(): void
+    {
+        $component = Livewire::test(RegisterApplication::class);
+        foreach ($this->baseRegistrationFields() as $field => $value) {
+            $component->set($field, $value);
+        }
+
+        $component->set('date_of_birth', '')
+            ->set('staff_category', 'senior_staff')
+            ->set('staff_id', 'SS/3001')
+            ->call('submit')
+            ->assertHasNoErrors()
+            ->assertRedirect(route('my-application.pay-fee'));
+
+        $this->assertNull(Member::where('staff_id', 'SS/3001')->firstOrFail()->date_of_birth);
+    }
+
+    public function test_a_date_of_birth_given_on_the_application_must_be_over_18(): void
+    {
+        $component = Livewire::test(RegisterApplication::class);
+        foreach ($this->baseRegistrationFields() as $field => $value) {
+            $component->set($field, $value);
+        }
+
+        $component->set('date_of_birth', now()->subYears(10)->toDateString())
+            ->set('staff_category', 'senior_staff')
+            ->set('staff_id', 'SS/3002')
+            ->call('submit')
+            ->assertHasErrors(['date_of_birth']);
+
+        $this->assertSame(0, Member::count());
+    }
+
     public function test_staff_number_must_match_ss_prefix_for_senior_staff(): void
     {
         $component = Livewire::test(RegisterApplication::class);
