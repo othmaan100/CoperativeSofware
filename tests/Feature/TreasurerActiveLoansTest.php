@@ -113,6 +113,23 @@ class TreasurerActiveLoansTest extends TestCase
         $this->actingAs($member)->get(route('treasurer.active-loans'))->assertForbidden();
     }
 
+    public function test_dashboard_shows_active_commodity_loans(): void
+    {
+        $this->loan('Amina Cash', LoanProduct::REGULAR, 100000, 70000);
+        $this->loan('Chika Goods', LoanProduct::COMMODITY, 50000, 45000);
+        $this->loan('Dauda Goods', LoanProduct::COMMODITY, 30000, 12500, 'overdue');
+        $this->loan('Ese Closed', LoanProduct::COMMODITY, 20000, 0, 'closed');
+
+        $this->actingAs($this->treasurer)->get(route('dashboard'))
+            ->assertSee('Active Commodity Loans')
+            ->assertSee(route('treasurer.active-loans', ['kind' => 'commodity']), false)
+            ->assertSee('2 active · ₦57,500.00 outstanding');
+
+        $member = User::factory()->create();
+        $member->assignRole('member');
+        $this->actingAs($member)->get(route('dashboard'))->assertDontSee('Active Commodity Loans');
+    }
+
     public function test_active_loans_export_lists_the_loans_shown(): void
     {
         $this->loan('Amina Cash', LoanProduct::REGULAR, 100000, 70000);

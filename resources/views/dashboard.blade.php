@@ -171,6 +171,19 @@
                             <h4 class="font-medium text-slate-900 dark:text-white">Active Loans</h4>
                             <p class="text-sm text-gray-500">See every member's running cash and commodity loans and what is still owed.</p>
                         </a>
+                        @php
+                            $commodityProductId = \App\Models\LoanProduct::where('code', \App\Models\LoanProduct::COMMODITY)->value('id');
+                            $commodityLoans = \App\Models\Loan::whereIn('status', \App\Models\Loan::ACTIVE_STATUSES)
+                                ->where('loan_product_id', $commodityProductId ?? 0)
+                                ->selectRaw('COUNT(*) as count, COALESCE(SUM(outstanding_balance), 0) as outstanding')
+                                ->first();
+                            $commodityLoanSummary = ((int) $commodityLoans->count).' active · ₦'.number_format((float) $commodityLoans->outstanding, 2).' outstanding';
+                        @endphp
+                        <a href="{{ route('treasurer.active-loans', ['kind' => 'commodity']) }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
+                            <h4 class="font-medium text-slate-900 dark:text-white">Active Commodity Loans</h4>
+                            <p class="text-sm text-gray-500">Members' running commodity loans and what is still owed.</p>
+                            <p class="mt-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">{{ $commodityLoanSummary }}</p>
+                        </a>
                         <a href="{{ route('treasurer.loan-tenure-changes') }}" wire:navigate class="block p-4 rounded-lg border border-slate-200 dark:border-gray-700 hover:border-emerald-400 hover:shadow-md bg-white dark:bg-gray-800/50 transition">
                             <h4 class="font-medium text-slate-900 dark:text-white">Loan Tenure Changes</h4>
                             <p class="text-sm text-gray-500">Request a longer tenure for a member's active loan.</p>
