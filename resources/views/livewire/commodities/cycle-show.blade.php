@@ -13,7 +13,26 @@
 
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 flex flex-wrap gap-6 items-center">
             <div><p class="text-sm text-gray-500">Status</p><p class="font-semibold">{{ ucwords(str_replace('_', ' ', $cycle->status)) }}</p></div>
-            <div><p class="text-sm text-gray-500">Request Deadline</p><p class="font-semibold">{{ $cycle->request_deadline->format('d M Y') }}</p></div>
+            <div>
+                <p class="text-sm text-gray-500">Request Deadline</p>
+                @if ($editingDeadline)
+                    <form wire:submit="saveDeadline" class="mt-1 flex flex-wrap items-center gap-2">
+                        <x-text-input type="date" wire:model="new_deadline" min="{{ now()->toDateString() }}" class="text-sm" />
+                        <x-primary-button type="submit">Save</x-primary-button>
+                        <x-secondary-button type="button" wire:click="cancelDeadline">Cancel</x-secondary-button>
+                    </form>
+                    <x-input-error :messages="$errors->get('new_deadline')" class="mt-1" />
+                @else
+                    <p class="font-semibold">
+                        {{ $cycle->request_deadline->format('d M Y') }}
+                        @can('manage_commodity_cycles')
+                            @if ($cycle->status === 'open')
+                                <button type="button" wire:click="editDeadline" class="ml-2 text-sm font-medium text-emerald-700 hover:underline">Extend / Change</button>
+                            @endif
+                        @endcan
+                    </p>
+                @endif
+            </div>
             <div><p class="text-sm text-gray-500">Requests</p><p class="font-semibold">{{ $requests->count() }}</p></div>
             @if ($cycle->tenure_months)
                 <div><p class="text-sm text-gray-500">Tenure / Moratorium</p><p class="font-semibold">{{ $cycle->tenure_months }} mo. / {{ $cycle->moratorium_months }} mo.</p></div>

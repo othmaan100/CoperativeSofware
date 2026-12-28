@@ -339,6 +339,61 @@ class CommodityLoanTest extends TestCase
         $this->assertSame(0, CommodityRequest::count());
     }
 
+    public function test_secretary_can_extend_the_deadline_of_an_open_cycle(): void
+    {
+        $secretary = User::factory()->create();
+        $secretary->assignRole('secretary');
+        $cycle = $this->openCycle($secretary, 3);
+        $newDeadline = now()->addDays(10)->toDateString();
+
+        Livewire::actingAs($secretary)->test(\App\Livewire\Commodities\CycleShow::class, ['cycle' => $cycle])
+            ->assertSee('Extend / Change')
+            ->call('editDeadline')
+            ->assertSet('new_deadline', now()->addDays(3)->toDateString())
+            ->set('new_deadline', $newDeadline)
+            ->call('saveDeadline')
+            ->assertHasNoErrors()
+            ->assertSee('Request deadline extended');
+
+        $this->assertSame($newDeadline, $cycle->fresh()->request_deadline->toDateString());
+        $this->assertDatabaseHas('activity_logs', ['action' => 'commodity.deadline_changed']);
+    }
+
+    public function test_deadline_cannot_be_moved_into_the_past(): void
+    {
+        $secretary = User::factory()->create();
+        $secretary->assignRole('secretary');
+        $cycle = $this->openCycle($secretary, 3);
+
+        Livewire::actingAs($secretary)->test(\App\Livewire\Commodities\CycleShow::class, ['cycle' => $cycle])
+            ->call('editDeadline')
+            ->set('new_deadline', now()->subDay()->toDateString())
+            ->call('saveDeadline')
+            ->assertHasErrors(['new_deadline']);
+
+        $this->assertSame(now()->addDays(3)->toDateString(), $cycle->fresh()->request_deadline->toDateString());
+    }
+
+    public function test_deadline_can_only_be_changed_while_the_cycle_is_open(): void
+    {
+        $secretary = User::factory()->create();
+        $secretary->assignRole('secretary');
+        $cycle = $this->openCycle($secretary, 3);
+        $cycle->update(['status' => CommodityCycle::STATUS_REQUESTS_CLOSED]);
+
+        Livewire::actingAs($secretary)->test(\App\Livewire\Commodities\CycleShow::class, ['cycle' => $cycle])
+            ->assertDontSee('Extend / Change')
+            ->set('new_deadline', now()->addDays(20)->toDateString())
+            ->call('saveDeadline')
+            ->assertSee('only be changed while the cycle is open');
+
+        $this->assertSame(now()->addDays(3)->toDateString(), $cycle->fresh()->request_deadline->toDateString());
+
+        $member = $this->makeActiveMember();
+        $open = $this->openCycle($secretary, 3);
+        Livewire::actingAs($member->user)->test(\App\Livewire\Commodities\CycleShow::class, ['cycle' => $open])->assertForbidden();
+    }
+
     public function test_expired_cycle_deadline_auto_closes_the_request_window(): void
     {
         $secretary = User::factory()->create();

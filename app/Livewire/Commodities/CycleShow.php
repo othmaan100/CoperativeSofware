@@ -42,6 +42,10 @@ class CycleShow extends Component
 
     public array $stockDamaged = [];
 
+    public bool $editingDeadline = false;
+
+    public string $new_deadline = '';
+
     public function mount(CommodityCycle $cycle): void
     {
         abort_unless(
@@ -62,6 +66,58 @@ class CycleShow extends Component
         $this->fillStorePrices();
 
         $this->fillVerificationInputs();
+    }
+
+    public function editDeadline(): void
+    {
+        abort_unless(Auth::user()->can('manage_commodity_cycles'), 403);
+        abort_unless($this->cycle->status === CommodityCycle::STATUS_OPEN, 400);
+
+        $this->new_deadline = $this->cycle->request_deadline->toDateString();
+        $this->resetErrorBag('new_deadline');
+        $this->editingDeadline = true;
+    }
+
+    public function cancelDeadline(): void
+    {
+        $this->editingDeadline = false;
+        $this->resetErrorBag('new_deadline');
+    }
+
+    /** Extend or change the request deadline, only while the cycle is still open for requests. */
+    public function saveDeadline(): void
+    {
+        abort_unless(Auth::user()->can('manage_commodity_cycles'), 403);
+
+        $this->cycle->refresh();
+        if ($this->cycle->status !== CommodityCycle::STATUS_OPEN) {
+            $this->editingDeadline = false;
+            session()->flash('error', 'The request deadline can only be changed while the cycle is open for requests.');
+
+            return;
+        }
+
+        $this->validate(
+            ['new_deadline' => ['required', 'date', 'after_or_equal:today']],
+            ['new_deadline.after_or_equal' => 'The new deadline cannot be in the past.'],
+            ['new_deadline' => 'request deadline'],
+        );
+
+        $old = $this->cycle->request_deadline->toDateString();
+        $new = \Illuminate\Support\Carbon::parse($this->new_deadline)->toDateString();
+        $this->editingDeadline = false;
+
+        if ($old === $new) {
+            return;
+        }
+
+        $this->cycle->update(['request_deadline' => $new]);
+        $from = \Illuminate\Support\Carbon::parse($old)->format('d M Y');
+        $to = \Illuminate\Support\Carbon::parse($new)->format('d M Y');
+        $verb = $new > $old ? 'Extended' : 'Changed';
+
+        ActivityLog::record('commodity.deadline_changed', "{$verb} the request deadline for cycle \"{$this->cycle->name}\" from {$from} to {$to}.", $this->cycle, ['from' => $old, 'to' => $new]);
+        session()->flash('status', "Request deadline ".strtolower($verb)." to {$to}. Members can submit and edit requests until the end of that day.");
     }
 
     public function closeRequestsNow(): void
