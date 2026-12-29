@@ -414,9 +414,35 @@
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                 <h3 class="font-semibold mb-3">Item Prices &amp; Stock</h3>
                 @php $canCorrectPrices = in_array($cycle->status, ['chairman_authorized', 'active']) && auth()->user()->can('price_commodity_cycle'); @endphp
-                @if ($canCorrectPrices)
-                    <p class="text-xs text-gray-500 mb-3">Store Officer: if a price is wrong, use <strong>Correct</strong>. Members not yet released are re-priced; goods already released keep their loan. Releases then pause until the Chairman re-authorizes the cycle.</p>
-                @endif                <div class="overflow-x-auto">
+                @if ($canCorrectPrices && ! $correctingPrices)
+                    <div class="flex flex-wrap items-center gap-3 mb-3">
+                        <x-secondary-button type="button" wire:click="startPriceCorrections">Correct Prices</x-secondary-button>
+                        <p class="text-xs text-gray-500 flex-1" style="min-width: 16rem;">Store Officer: if any prices are wrong, correct them all at once. Members not yet released are re-priced; goods already released keep their loan. Releases then pause until the Chairman re-authorizes the cycle.</p>
+                    </div>
+                @endif
+                @if ($canCorrectPrices && $correctingPrices)
+                    <div class="rounded-md border border-amber-200 bg-amber-50 p-4 space-y-3 mb-3">
+                        <p class="text-sm font-semibold text-amber-800">Correcting prices: enter the right unit price for every item that is wrong, then save them together.</p>
+                        <p class="text-xs text-amber-700">Only members not yet released are re-priced. Items everyone has already collected cannot be changed here.</p>
+                        <div>
+                            <x-input-label for="correction_reason" value="Reason for the correction(s)" />
+                            <x-text-input id="correction_reason" type="text" wire:model="correction_reason" class="mt-1 block w-full" placeholder="e.g. Prices were entered from the old market list; corrected from the supplier invoice" />
+                            <x-input-error :messages="$errors->get('correction_reason')" class="mt-1" />
+                            <x-input-error :messages="$errors->get('correctedPrices')" class="mt-1" />
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-primary-button type="button" wire:click="savePriceCorrections" wire:loading.attr="disabled" wire:confirm="Save these price corrections? Members not yet released will be re-priced and releases will pause until the Chairman re-authorizes the cycle.">Save {{ $changedCount }} Correction(s)</x-primary-button>
+                            <x-secondary-button type="button" wire:click="cancelPriceCorrections">Cancel</x-secondary-button>
+                        </div>
+                    </div>
+                @endif
+                <div class="flex flex-wrap items-center gap-3 mb-3">
+                    <x-text-input type="search" wire:model.live.debounce.300ms="itemSearch" placeholder="Search items, brand, unit or price…" class="block w-full text-sm" style="max-width: 20rem;" aria-label="Search item prices and stock" />
+                    @if (trim($itemSearch) !== '')
+                        <span class="text-sm text-gray-500">Showing {{ $shownItems->count() }} of {{ $cycleItems->count() }} item(s)</span>
+                        <button type="button" wire:click="$set('itemSearch', '')" class="text-sm font-medium text-emerald-700 hover:underline">Clear</button>
+                    @endif
+                </div>                <div class="overflow-x-auto">
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-xs uppercase text-gray-500">
                             <tr>
@@ -437,17 +463,24 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
-                            @foreach ($cycleItems as $item)
+                            @forelse ($shownItems as $item)
                                 <tr wire:key="summary-{{ $item->id }}">
-                                    <td class="py-2 pr-3 text-gray-500">@serial($cycleItems)</td>
+                                    <td class="py-2 pr-3 text-gray-500">@serial($shownItems)</td>
                                     <td class="py-2 pr-3">{{ $item->label() }}</td>
                                     <td class="py-2 pr-3 text-right">
-                                        ₦{{ number_format((float) $item->unit_price, 2) }}
+                                        @if ($canCorrectPrices && $correctingPrices && isset($correctable[$item->id]))
+                                            @php $entered = $correctedPrices[$item->id] ?? ''; $isChanged = is_numeric($entered) && abs(round((float) $entered, 2) - (float) $item->unit_price) >= 0.005; @endphp
+                                            <x-text-input type="number" step="0.01" min="0.01" wire:model.live.debounce.400ms="correctedPrices.{{ $item->id }}" class="block ml-auto text-right text-sm" style="width: 9rem;{{ $isChanged ? ' border-color: #f59e0b;' : '' }}" aria-label="Correct price of {{ $item->label() }}" />
+                                            <span class="block text-xs {{ $isChanged ? 'text-amber-700 font-semibold' : 'text-gray-500' }}">{{ $isChanged ? 'was' : 'now' }} ₦{{ number_format((float) $item->unit_price, 2) }}</span>
+                                            <x-input-error :messages="$errors->get('correctedPrices.'.$item->id)" class="mt-1" />
+                                        @else
+                                            ₦{{ number_format((float) $item->unit_price, 2) }}
+                                            @if ($canCorrectPrices && $correctingPrices)
+                                                <span class="block text-xs text-gray-500">All released</span>
+                                            @endif
+                                        @endif
                                         @if ($item->wasRevisedByAuditor())
                                             <span class="block text-xs text-amber-700">Auditor corrected from ₦{{ number_format((float) $item->original_unit_price, 2) }}</span>
-                                        @endif
-                                        @if ($canCorrectPrices && $correctingPriceId !== $item->id)
-                                            <button type="button" wire:click="openPriceCorrection({{ $item->id }})" class="block ml-auto text-xs font-medium text-emerald-700 hover:underline">Correct</button>
                                         @endif
                                     </td>
                                     <td class="py-2 pr-3 text-right">{{ $item->quantityRequested() + 0 }}</td>
@@ -466,42 +499,9 @@
                                         <td class="py-2 text-right">{{ $item->quantityAvailable() !== null ? $item->quantityAvailable() + 0 : '—' }}</td>
                                     @endif
                                 </tr>
-                                @if ($canCorrectPrices && $correctingPriceId === $item->id)
-                                    @php
-                                        $toReprice = $item->lines()->whereHas('request', fn ($q) => $q->where('status', 'priced'))->get();
-                                        $releasedAlready = $item->lines()->whereHas('request', fn ($q) => $q->whereIn('status', ['active', 'not_supplied']))->where('quantity_released', '>', 0)->count();
-                                    @endphp
-                                    <tr wire:key="correct-{{ $item->id }}">
-                                        <td colspan="8" class="py-3">
-                                            <form wire:submit="savePriceCorrection" class="rounded-md border border-amber-200 bg-amber-50 p-4 space-y-3">
-                                                <p class="text-sm font-semibold text-amber-800">Correct the price of {{ $item->label() }}</p>
-                                                <p class="text-xs text-amber-700">
-                                                    {{ $toReprice->pluck('commodity_request_id')->unique()->count() }} member(s) not yet released will be re-priced ({{ $toReprice->sum('quantity') + 0 }} unit(s)).
-                                                    @if ($releasedAlready)
-                                                        {{ $releasedAlready }} member(s) already received this item at ₦{{ number_format((float) $item->unit_price, 2) }}; their loans are not changed.
-                                                    @endif
-                                                </p>
-                                                <div class="flex flex-wrap gap-3">
-                                                    <div>
-                                                        <x-input-label for="corrected_price" value="Correct unit price (₦)" />
-                                                        <x-text-input id="corrected_price" type="number" step="0.01" min="0.01" wire:model="corrected_price" class="mt-1 block" style="width: 10rem;" />
-                                                        <x-input-error :messages="$errors->get('corrected_price')" class="mt-1" />
-                                                    </div>
-                                                    <div class="flex-1" style="min-width: 16rem;">
-                                                        <x-input-label for="correction_reason" value="Reason for the correction" />
-                                                        <x-text-input id="correction_reason" type="text" wire:model="correction_reason" class="mt-1 block w-full" placeholder="e.g. Market price was entered per carton instead of per bag" />
-                                                        <x-input-error :messages="$errors->get('correction_reason')" class="mt-1" />
-                                                    </div>
-                                                </div>
-                                                <div class="flex flex-wrap gap-2">
-                                                    <x-primary-button type="submit" wire:loading.attr="disabled" wire:confirm="Correct this price? Members not yet released will be re-priced and releases will pause until the Chairman re-authorizes the cycle.">Save Correction</x-primary-button>
-                                                    <x-secondary-button type="button" wire:click="cancelPriceCorrection">Cancel</x-secondary-button>
-                                                </div>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                @endif
-                            @endforeach
+                            @empty
+                                <tr><td colspan="8" class="py-4 text-center text-gray-500">No items match "{{ $itemSearch }}".</td></tr>
+                            @endforelse
                         </tbody>
                     </table>
                 </div>

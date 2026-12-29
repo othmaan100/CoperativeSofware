@@ -44,9 +44,14 @@ class CycleShow extends Component
 
     public bool $editingDeadline = false;
 
-    public ?int $correctingPriceId = null;
+    /** Store Officer is correcting prices after authorization. */
+    public bool $correctingPrices = false;
 
-    public string $corrected_price = '';
+    /** Corrected unit prices being entered (commodity_cycle_prices.id => price). */
+    public array $correctedPrices = [];
+
+    /** Filters the Item Prices & Stock list. */
+    public string $itemSearch = '';
 
     public string $correction_reason = '';
 
@@ -612,72 +617,125 @@ class CycleShow extends Component
         session()->flash('status', 'Cycle authorized. Goods can now be released to members.');
     }
 
-    /** Store Officer: correct a wrong price after the Chairman authorized the cycle. */
-    public function openPriceCorrection(int $priceId): void
+    /** Store Officer: start correcting prices after the Chairman authorized the cycle. */
+    public function startPriceCorrections(): void
     {
         abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
         abort_unless(in_array($this->cycle->status, [CommodityCycle::STATUS_CHAIRMAN_AUTHORIZED, CommodityCycle::STATUS_ACTIVE], true), 400);
 
-        $price = $this->cycle->prices()->findOrFail($priceId);
-        $this->correctingPriceId = $price->id;
-        $this->corrected_price = $this->plainNumber((float) $price->unit_price);
+        $this->correctedPrices = $this->cycle->prices()->get()
+            ->mapWithKeys(fn ($price) => [$price->id => $this->plainNumber((float) $price->unit_price)])
+            ->all();
         $this->correction_reason = '';
-        $this->resetErrorBag(['corrected_price', 'correction_reason']);
+        $this->resetErrorBag();
+        $this->correctingPrices = true;
     }
 
-    public function cancelPriceCorrection(): void
+    public function cancelPriceCorrections(): void
     {
-        $this->correctingPriceId = null;
-        $this->corrected_price = '';
+        $this->correctingPrices = false;
+        $this->correctedPrices = [];
         $this->correction_reason = '';
-        $this->resetErrorBag(['corrected_price', 'correction_reason']);
+        $this->resetErrorBag();
     }
 
-    public function savePriceCorrection(): void
+    /** Prices with members still waiting for release (id => true). */
+    protected function correctablePriceIds(): array
+    {
+        return $this->cycle->prices()->get()
+            ->filter(fn ($price) => $price->lines()->whereHas('request', fn ($q) => $q->where('status', CommodityRequest::STATUS_PRICED))->exists())
+            ->mapWithKeys(fn ($price) => [$price->id => true])
+            ->all();
+    }
+
+    /** The entered prices that differ from the current ones (id => new price). */
+    protected function changedPrices(): array
+    {
+        $current = $this->cycle->prices()->get()->keyBy('id');
+        $correctable = $this->correctablePriceIds();
+        $changed = [];
+
+        foreach ($this->correctedPrices as $id => $value) {
+            $price = $current->get((int) $id);
+            if (! $price || ! isset($correctable[$price->id]) || ! is_numeric($value)) {
+                continue;
+            }
+            if (abs(round((float) $value, 2) - (float) $price->unit_price) >= 0.005) {
+                $changed[$price->id] = round((float) $value, 2);
+            }
+        }
+
+        return $changed;
+    }
+
+    public function savePriceCorrections(): void
     {
         abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
 
         $this->cycle->refresh();
         if (! in_array($this->cycle->status, [CommodityCycle::STATUS_CHAIRMAN_AUTHORIZED, CommodityCycle::STATUS_ACTIVE], true)) {
-            $this->cancelPriceCorrection();
+            $this->cancelPriceCorrections();
             session()->flash('error', 'Prices can only be corrected here after the Chairman has authorized the cycle.');
 
             return;
         }
 
-        $price = $this->cycle->prices()->findOrFail((int) $this->correctingPriceId);
-
-        $this->validate([
-            'corrected_price' => ['required', 'numeric', 'gt:0'],
-            'correction_reason' => ['required', 'string', 'min:5', 'max:500'],
-        ], [
-            'corrected_price.gt' => 'The price must be more than zero.',
-            'correction_reason.required' => 'Say why the price is being corrected.',
-            'correction_reason.min' => 'Say why the price is being corrected.',
+        $rules = ['correction_reason' => ['required', 'string', 'min:5', 'max:500']];
+        foreach (array_keys($this->correctablePriceIds()) as $id) {
+            $rules["correctedPrices.{$id}"] = ['required', 'numeric', 'gt:0'];
+        }
+        $this->validate($rules, [
+            'correctedPrices.*.required' => 'Enter a price.',
+            'correctedPrices.*.numeric' => 'Enter a price.',
+            'correctedPrices.*.gt' => 'The price must be more than zero.',
+            'correction_reason.required' => 'Say why the prices are being corrected.',
+            'correction_reason.min' => 'Say why the prices are being corrected.',
         ]);
 
-        $newPrice = round((float) $this->corrected_price, 2);
-        if (abs($newPrice - (float) $price->unit_price) < 0.005) {
-            $this->addError('corrected_price', 'This is the current price. Enter the correct price.');
+        $changed = $this->changedPrices();
+        if (! $changed) {
+            $this->addError('correctedPrices', 'No price was changed. Enter the correct price for the items that are wrong.');
 
             return;
         }
 
-        $pending = $price->lines()->whereHas('request', fn ($q) => $q->where('status', CommodityRequest::STATUS_PRICED))->count();
-        if ($pending === 0) {
-            $this->addError('corrected_price', 'Every member who requested this item has already been released. Their loans were made at the old price and are not changed here.');
+        $result = $this->cycle->correctItemPrices($changed, trim($this->correction_reason), Auth::id());
 
-            return;
-        }
-
-        $affected = $this->cycle->correctItemPrice($price, $newPrice, trim($this->correction_reason), Auth::id());
-
-        $this->cancelPriceCorrection();
+        $this->cancelPriceCorrections();
         $this->cycle->refresh();
         $this->fillVerificationInputs();
 
-        session()->flash('status', 'Price of '.$price->label().' corrected to ₦'.number_format($newPrice, 2).'. '
-            .count($affected).' member(s) not yet released were re-priced. Releases are paused until the Chairman re-authorizes the cycle.');
+        session()->flash('status', count($result['items']).' price(s) corrected and '.$result['members']
+            .' member(s) not yet released re-priced. Releases are paused until the Chairman re-authorizes the cycle.');
+    }
+
+    /** Items whose name, brand, unit or price match every word of the search. */
+    protected function filterItems(\Illuminate\Support\Collection $items): \Illuminate\Support\Collection
+    {
+        $words = preg_split('/\s+/', mb_strtolower(trim($this->itemSearch)), -1, PREG_SPLIT_NO_EMPTY);
+        if (! $words) {
+            return $items;
+        }
+
+        return $items->filter(function ($price) use ($words) {
+            $amount = (float) $price->unit_price;
+            $haystack = mb_strtolower(implode(' ', [
+                $price->label(),
+                $price->custom_item_text,
+                $price->unit,
+                number_format($amount, 2),
+                number_format($amount, 0, '', ''),
+                $this->plainNumber($amount),
+            ]));
+
+            foreach ($words as $word) {
+                if (! str_contains($haystack, str_replace('₦', '', $word))) {
+                    return false;
+                }
+            }
+
+            return true;
+        })->values();
     }
 
     protected function releasableRequest(int $requestId): ?CommodityRequest
@@ -845,13 +903,16 @@ class CycleShow extends Component
             'demand' => $this->cycle->demandSummary(),
             'requests' => $this->cycle->requests()->with(['member', 'loan', 'lines'])->get()
                 ->sortBy(fn ($request) => mb_strtolower((string) $request->member?->full_name), SORT_NATURAL)->values(),
-            'cycleItems' => $this->cycle->prices()->with(['commodityItem', 'revisedBy'])->get()
+            'cycleItems' => $cycleItems = $this->cycle->prices()->with(['commodityItem', 'revisedBy'])->get()
                 ->sortBy(fn ($price) => mb_strtolower($price->label()), SORT_NATURAL)->values(),
+            'shownItems' => $this->filterItems($cycleItems),
             'storeSkus' => $this->cycle->isPricingOpen() ? $this->catalogueSkus() : collect(),
             'releaseRequest' => $releaseRequest,
             'releasePreview' => $releasePreview,
             'releaseAvailable' => $releaseRequest ? $this->availableStock($releaseRequest) : [],
             'priceCorrections' => $this->cycle->priceCorrections(),
+            'correctable' => $this->correctingPrices ? $this->correctablePriceIds() : [],
+            'changedCount' => $this->correctingPrices ? count($this->changedPrices()) : 0,
         ]);
     }
 }

@@ -147,50 +147,74 @@ class CommodityCycle extends Model
     }
 
     /**
-     * Correct an item's price after the cycle was authorized. Only requests
-     * not yet released are re-priced; goods already released keep the price
-     * their loan was made at. The cycle goes back to the Chairman, so no
-     * goods are released until the corrected prices are re-authorized.
+     * Correct one or more item prices after the cycle was authorized, in one
+     * go. Only requests not yet released are re-priced; goods already
+     * released keep the price their loan was made at. The cycle goes back to
+     * the Chairman, so nothing is released until the corrected prices are
+     * re-authorized. Each item's correction is logged on its own, sharing a
+     * batch id.
      *
-     * @return array<int, array{member: string, old_total: float, new_total: float, old_installment: float, new_installment: float}>
+     * @param  array<int, float>  $newPrices  commodity_cycle_prices.id => corrected unit price
+     * @return array{items: array<int, array{item: string, old_price: float, new_price: float}>, members: int}
      */
-    public function correctItemPrice(CommodityCyclePrice $price, float $newPrice, string $reason, int $correctedBy): array
+    public function correctItemPrices(array $newPrices, string $reason, int $correctedBy): array
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($price, $newPrice, $reason, $correctedBy) {
-            $price = CommodityCyclePrice::query()->whereKey($price->id)->lockForUpdate()->firstOrFail();
-            $oldPrice = (float) $price->unit_price;
-
-            $lines = $price->lines()
-                ->whereHas('request', fn ($q) => $q->where('status', CommodityRequest::STATUS_PRICED))
-                ->with('request.member')
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($newPrices, $reason, $correctedBy) {
+            $batch = (string) \Illuminate\Support\Str::uuid();
+            $prices = CommodityCyclePrice::query()
+                ->where('commodity_cycle_id', $this->id)
+                ->whereKey(array_keys($newPrices))
+                ->lockForUpdate()
                 ->get();
 
-            $price->update(['unit_price' => $newPrice]);
+            $corrections = [];
+            $touchedRequests = [];
 
-            foreach ($lines as $line) {
-                $line->update([
-                    'fixed_unit_price' => $newPrice,
-                    'line_total' => round((float) $line->quantity * $newPrice, 2),
-                ]);
+            foreach ($prices as $price) {
+                $oldPrice = (float) $price->unit_price;
+                $newPrice = round((float) $newPrices[$price->id], 2);
+
+                $lines = $price->lines()
+                    ->whereHas('request', fn ($q) => $q->where('status', CommodityRequest::STATUS_PRICED))
+                    ->get();
+
+                $price->update(['unit_price' => $newPrice]);
+                foreach ($lines as $line) {
+                    $line->update([
+                        'fixed_unit_price' => $newPrice,
+                        'line_total' => round((float) $line->quantity * $newPrice, 2),
+                    ]);
+                    $touchedRequests[$line->commodity_request_id][] = $price->id;
+                }
+
+                $corrections[$price->id] = [
+                    'price' => $price,
+                    'old_price' => $oldPrice,
+                    'new_price' => $newPrice,
+                    'released' => $price->lines()
+                        ->whereHas('request', fn ($q) => $q->whereIn('status', [CommodityRequest::STATUS_ACTIVE, CommodityRequest::STATUS_NOT_SUPPLIED]))
+                        ->where('quantity_released', '>', 0)
+                        ->count(),
+                    'members' => [],
+                ];
             }
 
-            $affected = [];
-            foreach ($lines->pluck('request')->unique('id') as $request) {
+            // Each request is re-totalled once, after all its lines are re-priced.
+            $requests = CommodityRequest::query()->with('member')->whereKey(array_keys($touchedRequests))->get();
+            foreach ($requests as $request) {
                 $before = ['total' => (float) $request->total_repayable, 'installment' => (float) $request->monthly_installment];
                 $this->recalculateRequest($request);
-                $affected[] = [
+                $change = [
                     'member' => (string) $request->member?->full_name,
                     'old_total' => $before['total'],
                     'new_total' => (float) $request->total_repayable,
                     'old_installment' => $before['installment'],
                     'new_installment' => (float) $request->monthly_installment,
                 ];
+                foreach (array_unique($touchedRequests[$request->id]) as $priceId) {
+                    $corrections[$priceId]['members'][] = $change;
+                }
             }
-
-            $releasedCount = $price->lines()
-                ->whereHas('request', fn ($q) => $q->whereIn('status', [CommodityRequest::STATUS_ACTIVE, CommodityRequest::STATUS_NOT_SUPPLIED]))
-                ->where('quantity_released', '>', 0)
-                ->count();
 
             $this->update([
                 'status' => $this->uses_inventory ? self::STATUS_AUDITOR_VERIFIED : self::STATUS_STORE_APPROVED,
@@ -198,24 +222,30 @@ class CommodityCycle extends Model
                 'chairman_authorized_at' => null,
             ]);
 
-            $label = $price->label();
-            ActivityLog::record(
-                'commodity.price_corrected',
-                "Corrected the price of {$label} in cycle \"{$this->name}\" from ₦".number_format($oldPrice, 2).' to ₦'.number_format($newPrice, 2).'. Awaiting Chairman re-authorization.',
-                $this,
-                [
-                    'item' => $label,
-                    'commodity_cycle_price_id' => $price->id,
-                    'old_price' => $oldPrice,
-                    'new_price' => $newPrice,
-                    'reason' => $reason,
-                    'members_repriced' => $affected,
-                    'already_released_lines' => $releasedCount,
-                ],
-                $correctedBy,
-            );
+            foreach ($corrections as $correction) {
+                $label = $correction['price']->label();
+                ActivityLog::record(
+                    'commodity.price_corrected',
+                    "Corrected the price of {$label} in cycle \"{$this->name}\" from ₦".number_format($correction['old_price'], 2).' to ₦'.number_format($correction['new_price'], 2).'. Awaiting Chairman re-authorization.',
+                    $this,
+                    [
+                        'batch' => $batch,
+                        'item' => $label,
+                        'commodity_cycle_price_id' => $correction['price']->id,
+                        'old_price' => $correction['old_price'],
+                        'new_price' => $correction['new_price'],
+                        'reason' => $reason,
+                        'members_repriced' => $correction['members'],
+                        'already_released_lines' => $correction['released'],
+                    ],
+                    $correctedBy,
+                );
+            }
 
-            return $affected;
+            return [
+                'items' => array_values(array_map(fn ($c) => ['item' => $c['price']->label(), 'old_price' => $c['old_price'], 'new_price' => $c['new_price']], $corrections)),
+                'members' => count($requests),
+            ];
         });
     }
 

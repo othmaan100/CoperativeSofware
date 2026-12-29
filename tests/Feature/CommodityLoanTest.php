@@ -373,11 +373,17 @@ class CommodityLoanTest extends TestCase
         return [$cycle, $price, $storeOfficer, $requests[0], $requests[1]];
     }
 
-    public function test_store_officer_corrects_a_price_after_authorization_for_members_not_yet_released(): void
+    public function test_store_officer_corrects_several_prices_at_once_for_members_not_yet_released(): void
     {
-        [$cycle, $price, $storeOfficer, $released, $waiting] = $this->authorizedSugarCycle();
+        [$cycle, $sugar, $storeOfficer, $released, $waiting] = $this->authorizedSugarCycle();
 
-        // Aisha collects her sugar at the wrong price before the error is found.
+        // Bello also asked for 4 units of a second item, priced at 5,000.
+        $item = CommodityItem::where('description', '!=', 'BUA Sugar')->orderBy('id')->firstOrFail();
+        $second = $cycle->prices()->create(['commodity_item_id' => $item->id, 'unit' => $item->pack_unit, 'unit_price' => 5000, 'set_by' => $storeOfficer->id, 'set_at' => now()]);
+        $waiting->lines()->create(['commodity_item_id' => $item->id, 'quantity' => 4, 'unit_basis' => $item->pack_unit, 'fixed_unit_price' => 5000, 'line_total' => 20000]);
+        $waiting->update(['commodity_subtotal' => 80000, 'markup_amount' => 8000, 'total_repayable' => 88000, 'monthly_installment' => 29333.33]);
+
+        // Aisha collects her sugar at the wrong price before the errors are found.
         Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
             ->call('openRelease', $released->id)
             ->call('confirmRelease')
@@ -386,36 +392,43 @@ class CommodityLoanTest extends TestCase
         $this->assertEquals(120000, (float) $releasedLoan->principal_amount);
 
         Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
-            ->assertSee('Correct')
-            ->call('openPriceCorrection', $price->id)
-            ->assertSet('corrected_price', '60000')
-            ->assertSee('1 member(s) already received this item')
-            ->set('corrected_price', '50000')
-            ->call('savePriceCorrection')
+            ->assertSee('Correct Prices')
+            ->call('startPriceCorrections')
+            ->assertSet("correctedPrices.{$sugar->id}", '60000')
+            ->assertSet("correctedPrices.{$second->id}", '5000')
+            ->call('savePriceCorrections')
             ->assertHasErrors(['correction_reason'])
-            ->set('correction_reason', 'Entered the old market price; the supplier invoice is 50,000 a bag.')
-            ->call('savePriceCorrection')
+            ->set('correction_reason', 'Prices came from the old market list; corrected from the supplier invoice.')
+            ->call('savePriceCorrections')
+            ->assertHasErrors(['correctedPrices'])
+            ->set("correctedPrices.{$sugar->id}", '50000')
+            ->set("correctedPrices.{$second->id}", '4000')
+            ->assertSee('Save 2 Correction(s)')
+            ->call('savePriceCorrections')
             ->assertHasNoErrors()
+            ->assertSet('correctingPrices', false)
+            ->assertSee('2 price(s) corrected and 1 member(s) not yet released re-priced')
             ->assertSee('Releases are paused until the Chairman re-authorizes')
-            ->assertSee('supplier invoice is 50,000 a bag');
+            ->assertSee('corrected from the supplier invoice');
 
-        // Bello, not yet released, is re-priced: 50,000 + 10% markup over 3 months.
+        // Bello is re-priced for both items: 50,000 + 16,000 = 66,000, + 10% markup over 3 months.
         $waiting->refresh();
-        $this->assertEquals(50000, (float) $waiting->commodity_subtotal);
-        $this->assertEquals(55000, (float) $waiting->total_repayable);
-        $this->assertEquals(18333.33, (float) $waiting->monthly_installment);
-        $this->assertEquals(50000, (float) $waiting->lines()->first()->fixed_unit_price);
+        $this->assertEquals(66000, (float) $waiting->commodity_subtotal);
+        $this->assertEquals(72600, (float) $waiting->total_repayable);
+        $this->assertEquals(24200, (float) $waiting->monthly_installment);
 
         // Aisha's loan and request keep the price she was released at.
         $this->assertEquals(120000, (float) $releasedLoan->fresh()->principal_amount);
         $this->assertEquals(120000, (float) $released->fresh()->commodity_subtotal);
         $this->assertEquals(60000, (float) $released->lines()->first()->fixed_unit_price);
 
-        // The cycle goes back to the Chairman; nothing can be released meanwhile.
+        // One log entry per item, sharing a batch; the cycle goes back to the Chairman.
+        $logs = \App\Models\ActivityLog::where('action', 'commodity.price_corrected')->get();
+        $this->assertCount(2, $logs);
+        $this->assertCount(1, $logs->pluck('properties.batch')->unique());
         $cycle->refresh();
         $this->assertSame(CommodityCycle::STATUS_STORE_APPROVED, $cycle->status);
         $this->assertNull($cycle->chairman_authorized_at);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'commodity.price_corrected']);
 
         // Release is blocked until the Chairman re-authorizes.
         Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])->call('openRelease', $waiting->id)->assertStatus(400);
@@ -429,8 +442,50 @@ class CommodityLoanTest extends TestCase
             ->call('openRelease', $waiting->id)
             ->call('confirmRelease')
             ->assertHasNoErrors();
-        $this->assertEquals(50000, (float) $waiting->fresh()->loan->principal_amount);
-        $this->assertEquals(55000, (float) $waiting->fresh()->loan->total_repayable);
+        $this->assertEquals(66000, (float) $waiting->fresh()->loan->principal_amount);
+        $this->assertEquals(72600, (float) $waiting->fresh()->loan->total_repayable);
+    }
+
+    public function test_items_everyone_has_collected_cannot_be_corrected(): void
+    {
+        [$cycle, $sugar, $storeOfficer, $released, $waiting] = $this->authorizedSugarCycle();
+        $waiting->update(['status' => CommodityRequest::STATUS_CANCELLED]);
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->call('openRelease', $released->id)
+            ->call('confirmRelease');
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
+            ->call('startPriceCorrections')
+            ->assertSee('All released')
+            ->set("correctedPrices.{$sugar->id}", '50000')
+            ->set('correction_reason', 'Trying to change a collected item')
+            ->call('savePriceCorrections')
+            ->assertHasErrors(['correctedPrices']);
+
+        $this->assertEquals(60000, (float) $sugar->fresh()->unit_price);
+    }
+
+    public function test_item_prices_and_stock_list_can_be_searched(): void
+    {
+        [$cycle, $price, $storeOfficer] = $this->authorizedSugarCycle();
+        $item = CommodityItem::where('description', '!=', 'BUA Sugar')->orderBy('id')->firstOrFail();
+        $other = $cycle->prices()->create(['commodity_item_id' => $item->id, 'unit' => $item->pack_unit, 'unit_price' => 4500, 'set_by' => $storeOfficer->id, 'set_at' => now()]);
+
+        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
+            ->assertViewHas('shownItems', fn ($items) => $items->count() === 2)
+            ->set('itemSearch', 'bua sugar')
+            ->assertViewHas('shownItems', fn ($items) => $items->pluck('id')->all() === [$price->id])
+            ->assertSee('Showing 1 of 2 item(s)')
+            ->set('itemSearch', '4,500')
+            ->assertViewHas('shownItems', fn ($items) => $items->pluck('id')->all() === [$other->id])
+            ->set('itemSearch', '60000')
+            ->assertViewHas('shownItems', fn ($items) => $items->pluck('id')->all() === [$price->id])
+            ->set('itemSearch', 'no such thing')
+            ->assertViewHas('shownItems', fn ($items) => $items->isEmpty())
+            ->assertSee('No items match')
+            ->set('itemSearch', '')
+            ->assertViewHas('shownItems', fn ($items) => $items->count() === 2);
     }
 
     public function test_price_correction_is_only_for_the_store_officer_after_authorization(): void
@@ -440,19 +495,14 @@ class CommodityLoanTest extends TestCase
         $secretary = User::factory()->create();
         $secretary->assignRole('secretary');
         Livewire::actingAs($secretary)->test(CycleShow::class, ['cycle' => $cycle])
-            ->assertDontSee('Save Correction')
-            ->call('openPriceCorrection', $price->id)
+            ->assertDontSee('Correct Prices')
+            ->call('startPriceCorrections')
             ->assertForbidden();
-
-        Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle])
-            ->call('openPriceCorrection', $price->id)
-            ->set('correction_reason', 'No change really')
-            ->call('savePriceCorrection')
-            ->assertHasErrors(['corrected_price']);
 
         $cycle->update(['status' => CommodityCycle::STATUS_STORE_APPROVED]);
         Livewire::actingAs($storeOfficer)->test(CycleShow::class, ['cycle' => $cycle->fresh()])
-            ->call('openPriceCorrection', $price->id)
+            ->assertDontSee('Correct Prices')
+            ->call('startPriceCorrections')
             ->assertStatus(400);
 
         $this->assertEquals(60000, (float) $price->fresh()->unit_price);
