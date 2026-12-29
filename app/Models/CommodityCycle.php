@@ -146,6 +146,105 @@ class CommodityCycle extends Model
             ]));
     }
 
+    /**
+     * Correct an item's price after the cycle was authorized. Only requests
+     * not yet released are re-priced; goods already released keep the price
+     * their loan was made at. The cycle goes back to the Chairman, so no
+     * goods are released until the corrected prices are re-authorized.
+     *
+     * @return array<int, array{member: string, old_total: float, new_total: float, old_installment: float, new_installment: float}>
+     */
+    public function correctItemPrice(CommodityCyclePrice $price, float $newPrice, string $reason, int $correctedBy): array
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($price, $newPrice, $reason, $correctedBy) {
+            $price = CommodityCyclePrice::query()->whereKey($price->id)->lockForUpdate()->firstOrFail();
+            $oldPrice = (float) $price->unit_price;
+
+            $lines = $price->lines()
+                ->whereHas('request', fn ($q) => $q->where('status', CommodityRequest::STATUS_PRICED))
+                ->with('request.member')
+                ->get();
+
+            $price->update(['unit_price' => $newPrice]);
+
+            foreach ($lines as $line) {
+                $line->update([
+                    'fixed_unit_price' => $newPrice,
+                    'line_total' => round((float) $line->quantity * $newPrice, 2),
+                ]);
+            }
+
+            $affected = [];
+            foreach ($lines->pluck('request')->unique('id') as $request) {
+                $before = ['total' => (float) $request->total_repayable, 'installment' => (float) $request->monthly_installment];
+                $this->recalculateRequest($request);
+                $affected[] = [
+                    'member' => (string) $request->member?->full_name,
+                    'old_total' => $before['total'],
+                    'new_total' => (float) $request->total_repayable,
+                    'old_installment' => $before['installment'],
+                    'new_installment' => (float) $request->monthly_installment,
+                ];
+            }
+
+            $releasedCount = $price->lines()
+                ->whereHas('request', fn ($q) => $q->whereIn('status', [CommodityRequest::STATUS_ACTIVE, CommodityRequest::STATUS_NOT_SUPPLIED]))
+                ->where('quantity_released', '>', 0)
+                ->count();
+
+            $this->update([
+                'status' => $this->uses_inventory ? self::STATUS_AUDITOR_VERIFIED : self::STATUS_STORE_APPROVED,
+                'chairman_authorized_by' => null,
+                'chairman_authorized_at' => null,
+            ]);
+
+            $label = $price->label();
+            ActivityLog::record(
+                'commodity.price_corrected',
+                "Corrected the price of {$label} in cycle \"{$this->name}\" from ₦".number_format($oldPrice, 2).' to ₦'.number_format($newPrice, 2).'. Awaiting Chairman re-authorization.',
+                $this,
+                [
+                    'item' => $label,
+                    'commodity_cycle_price_id' => $price->id,
+                    'old_price' => $oldPrice,
+                    'new_price' => $newPrice,
+                    'reason' => $reason,
+                    'members_repriced' => $affected,
+                    'already_released_lines' => $releasedCount,
+                ],
+                $correctedBy,
+            );
+
+            return $affected;
+        });
+    }
+
+    /** Refresh one request's subtotal, markup, total and installment from its lines. */
+    protected function recalculateRequest(CommodityRequest $request): void
+    {
+        $subtotal = round((float) $request->lines()->sum('line_total'), 2);
+        $markup = round($subtotal * $this->markupPctTotal() / 100, 2);
+        $total = round($subtotal + $markup, 2);
+
+        $request->update([
+            'commodity_subtotal' => $subtotal,
+            'markup_amount' => $markup,
+            'total_repayable' => $total,
+            'monthly_installment' => round($total / max(1, (int) $this->tenure_months), 2),
+        ]);
+    }
+
+    /** Price corrections made after authorization, newest first. */
+    public function priceCorrections(): \Illuminate\Support\Collection
+    {
+        return ActivityLog::query()
+            ->where('subject_type', $this->getMorphClass())
+            ->where('subject_id', $this->id)
+            ->where('action', 'commodity.price_corrected')
+            ->latest('id')
+            ->get();
+    }
+
     public function recalculateRequestTotals(): void
     {
         foreach ($this->requests()->with('lines')->where('status', '!=', CommodityRequest::STATUS_CANCELLED)->get() as $request) {

@@ -44,6 +44,12 @@ class CycleShow extends Component
 
     public bool $editingDeadline = false;
 
+    public ?int $correctingPriceId = null;
+
+    public string $corrected_price = '';
+
+    public string $correction_reason = '';
+
     public string $new_deadline = '';
 
     public function mount(CommodityCycle $cycle): void
@@ -606,6 +612,74 @@ class CycleShow extends Component
         session()->flash('status', 'Cycle authorized. Goods can now be released to members.');
     }
 
+    /** Store Officer: correct a wrong price after the Chairman authorized the cycle. */
+    public function openPriceCorrection(int $priceId): void
+    {
+        abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
+        abort_unless(in_array($this->cycle->status, [CommodityCycle::STATUS_CHAIRMAN_AUTHORIZED, CommodityCycle::STATUS_ACTIVE], true), 400);
+
+        $price = $this->cycle->prices()->findOrFail($priceId);
+        $this->correctingPriceId = $price->id;
+        $this->corrected_price = $this->plainNumber((float) $price->unit_price);
+        $this->correction_reason = '';
+        $this->resetErrorBag(['corrected_price', 'correction_reason']);
+    }
+
+    public function cancelPriceCorrection(): void
+    {
+        $this->correctingPriceId = null;
+        $this->corrected_price = '';
+        $this->correction_reason = '';
+        $this->resetErrorBag(['corrected_price', 'correction_reason']);
+    }
+
+    public function savePriceCorrection(): void
+    {
+        abort_unless(Auth::user()->can('price_commodity_cycle'), 403);
+
+        $this->cycle->refresh();
+        if (! in_array($this->cycle->status, [CommodityCycle::STATUS_CHAIRMAN_AUTHORIZED, CommodityCycle::STATUS_ACTIVE], true)) {
+            $this->cancelPriceCorrection();
+            session()->flash('error', 'Prices can only be corrected here after the Chairman has authorized the cycle.');
+
+            return;
+        }
+
+        $price = $this->cycle->prices()->findOrFail((int) $this->correctingPriceId);
+
+        $this->validate([
+            'corrected_price' => ['required', 'numeric', 'gt:0'],
+            'correction_reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'corrected_price.gt' => 'The price must be more than zero.',
+            'correction_reason.required' => 'Say why the price is being corrected.',
+            'correction_reason.min' => 'Say why the price is being corrected.',
+        ]);
+
+        $newPrice = round((float) $this->corrected_price, 2);
+        if (abs($newPrice - (float) $price->unit_price) < 0.005) {
+            $this->addError('corrected_price', 'This is the current price. Enter the correct price.');
+
+            return;
+        }
+
+        $pending = $price->lines()->whereHas('request', fn ($q) => $q->where('status', CommodityRequest::STATUS_PRICED))->count();
+        if ($pending === 0) {
+            $this->addError('corrected_price', 'Every member who requested this item has already been released. Their loans were made at the old price and are not changed here.');
+
+            return;
+        }
+
+        $affected = $this->cycle->correctItemPrice($price, $newPrice, trim($this->correction_reason), Auth::id());
+
+        $this->cancelPriceCorrection();
+        $this->cycle->refresh();
+        $this->fillVerificationInputs();
+
+        session()->flash('status', 'Price of '.$price->label().' corrected to ₦'.number_format($newPrice, 2).'. '
+            .count($affected).' member(s) not yet released were re-priced. Releases are paused until the Chairman re-authorizes the cycle.');
+    }
+
     protected function releasableRequest(int $requestId): ?CommodityRequest
     {
         abort_unless(Auth::user()->can('release_commodity_goods'), 403);
@@ -777,6 +851,7 @@ class CycleShow extends Component
             'releaseRequest' => $releaseRequest,
             'releasePreview' => $releasePreview,
             'releaseAvailable' => $releaseRequest ? $this->availableStock($releaseRequest) : [],
+            'priceCorrections' => $this->cycle->priceCorrections(),
         ]);
     }
 }

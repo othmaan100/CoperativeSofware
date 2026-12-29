@@ -413,7 +413,10 @@
         @if (in_array($cycle->status, ['priced', 'auditor_verified', 'store_approved', 'chairman_authorized', 'active']) && $cycleItems->isNotEmpty())
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
                 <h3 class="font-semibold mb-3">Item Prices &amp; Stock</h3>
-                <div class="overflow-x-auto">
+                @php $canCorrectPrices = in_array($cycle->status, ['chairman_authorized', 'active']) && auth()->user()->can('price_commodity_cycle'); @endphp
+                @if ($canCorrectPrices)
+                    <p class="text-xs text-gray-500 mb-3">Store Officer: if a price is wrong, use <strong>Correct</strong>. Members not yet released are re-priced; goods already released keep their loan. Releases then pause until the Chairman re-authorizes the cycle.</p>
+                @endif                <div class="overflow-x-auto">
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-xs uppercase text-gray-500">
                             <tr>
@@ -443,6 +446,9 @@
                                         @if ($item->wasRevisedByAuditor())
                                             <span class="block text-xs text-amber-700">Auditor corrected from ₦{{ number_format((float) $item->original_unit_price, 2) }}</span>
                                         @endif
+                                        @if ($canCorrectPrices && $correctingPriceId !== $item->id)
+                                            <button type="button" wire:click="openPriceCorrection({{ $item->id }})" class="block ml-auto text-xs font-medium text-emerald-700 hover:underline">Correct</button>
+                                        @endif
                                     </td>
                                     <td class="py-2 pr-3 text-right">{{ $item->quantityRequested() + 0 }}</td>
                                     @if ($cycle->uses_inventory)
@@ -459,6 +465,81 @@
                                         <td class="py-2 pr-3 text-right">{{ $item->quantityReleased() + 0 }}</td>
                                         <td class="py-2 text-right">{{ $item->quantityAvailable() !== null ? $item->quantityAvailable() + 0 : '—' }}</td>
                                     @endif
+                                </tr>
+                                @if ($canCorrectPrices && $correctingPriceId === $item->id)
+                                    @php
+                                        $toReprice = $item->lines()->whereHas('request', fn ($q) => $q->where('status', 'priced'))->get();
+                                        $releasedAlready = $item->lines()->whereHas('request', fn ($q) => $q->whereIn('status', ['active', 'not_supplied']))->where('quantity_released', '>', 0)->count();
+                                    @endphp
+                                    <tr wire:key="correct-{{ $item->id }}">
+                                        <td colspan="8" class="py-3">
+                                            <form wire:submit="savePriceCorrection" class="rounded-md border border-amber-200 bg-amber-50 p-4 space-y-3">
+                                                <p class="text-sm font-semibold text-amber-800">Correct the price of {{ $item->label() }}</p>
+                                                <p class="text-xs text-amber-700">
+                                                    {{ $toReprice->pluck('commodity_request_id')->unique()->count() }} member(s) not yet released will be re-priced ({{ $toReprice->sum('quantity') + 0 }} unit(s)).
+                                                    @if ($releasedAlready)
+                                                        {{ $releasedAlready }} member(s) already received this item at ₦{{ number_format((float) $item->unit_price, 2) }}; their loans are not changed.
+                                                    @endif
+                                                </p>
+                                                <div class="flex flex-wrap gap-3">
+                                                    <div>
+                                                        <x-input-label for="corrected_price" value="Correct unit price (₦)" />
+                                                        <x-text-input id="corrected_price" type="number" step="0.01" min="0.01" wire:model="corrected_price" class="mt-1 block" style="width: 10rem;" />
+                                                        <x-input-error :messages="$errors->get('corrected_price')" class="mt-1" />
+                                                    </div>
+                                                    <div class="flex-1" style="min-width: 16rem;">
+                                                        <x-input-label for="correction_reason" value="Reason for the correction" />
+                                                        <x-text-input id="correction_reason" type="text" wire:model="correction_reason" class="mt-1 block w-full" placeholder="e.g. Market price was entered per carton instead of per bag" />
+                                                        <x-input-error :messages="$errors->get('correction_reason')" class="mt-1" />
+                                                    </div>
+                                                </div>
+                                                <div class="flex flex-wrap gap-2">
+                                                    <x-primary-button type="submit" wire:loading.attr="disabled" wire:confirm="Correct this price? Members not yet released will be re-priced and releases will pause until the Chairman re-authorizes the cycle.">Save Correction</x-primary-button>
+                                                    <x-secondary-button type="button" wire:click="cancelPriceCorrection">Cancel</x-secondary-button>
+                                                </div>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @endif
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
+        @if ($priceCorrections->isNotEmpty())
+            <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
+                <h3 class="font-semibold mb-1">Price Corrections After Authorization</h3>
+                @if (in_array($cycle->status, ['auditor_verified', 'store_approved']) && ! $cycle->chairman_authorized_at)
+                    <p class="text-sm text-amber-700 mb-3">Releases are paused until the Chairman re-authorizes this cycle with the corrected prices.</p>
+                @endif
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="text-left text-xs uppercase text-gray-500">
+                            <tr>
+                                <th class="py-2 pr-3">S/N</th>
+                                <th class="py-2 pr-3">Date</th>
+                                <th class="py-2 pr-3">Item</th>
+                                <th class="py-2 pr-3 text-right">Old Price</th>
+                                <th class="py-2 pr-3 text-right">New Price</th>
+                                <th class="py-2 pr-3 text-right">Members Re-priced</th>
+                                <th class="py-2 pr-3">Reason</th>
+                                <th class="py-2">By</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                            @foreach ($priceCorrections as $correction)
+                                @php $p = $correction->properties ?? []; @endphp
+                                <tr wire:key="correction-{{ $correction->id }}">
+                                    <td class="py-2 pr-3 text-gray-500">@serial($priceCorrections)</td>
+                                    <td class="py-2 pr-3 whitespace-nowrap">{{ $correction->created_at?->format('d M Y H:i') }}</td>
+                                    <td class="py-2 pr-3">{{ $p['item'] ?? '' }}</td>
+                                    <td class="py-2 pr-3 text-right">₦{{ number_format((float) ($p['old_price'] ?? 0), 2) }}</td>
+                                    <td class="py-2 pr-3 text-right font-semibold">₦{{ number_format((float) ($p['new_price'] ?? 0), 2) }}</td>
+                                    <td class="py-2 pr-3 text-right">{{ count($p['members_repriced'] ?? []) }}</td>
+                                    <td class="py-2 pr-3">{{ $p['reason'] ?? '' }}</td>
+                                    <td class="py-2">{{ $correction->causer_name }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
