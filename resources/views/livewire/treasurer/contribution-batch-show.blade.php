@@ -74,6 +74,9 @@
                                 @else
                                     <span class="text-red-700">{{ $row['error'] }}</span>
                                 @endif
+                                @foreach ($row['warnings'] ?? [] as $warning)
+                                    <span class="block text-xs text-amber-700">{{ $warning }}</span>
+                                @endforeach
                             </td>
                         </tr>
                     @empty

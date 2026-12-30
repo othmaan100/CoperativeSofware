@@ -60,7 +60,7 @@ class ContributionBatches extends Component
 
         return [
             'staff' => $find(fn ($k) => in_array($k, ['staffno', 'staffnumber', 'staffid'], true)),
-            'ippis' => $find(fn ($k) => in_array($k, ['ippisno', 'ippisnumber', 'ippis'], true)),
+            'ippis' => $find(fn ($k) => str_starts_with($k, 'ippis')),
             'name' => $find(fn ($k) => in_array($k, ['fullname', 'name', 'membername'], true)),
             'amount' => $find(fn ($k) => $k === 'amount' || str_contains($k, 'savings') || str_contains($k, 'contribut')),
             'shares' => $find(fn ($k) => $k === 'shares'),
@@ -79,7 +79,7 @@ class ContributionBatches extends Component
         }
 
         $missing = array_keys(array_filter([
-            'STAFF NO.' => $columns['staff'] === false,
+            'STAFF NO. or IPPIS NO.' => $columns['staff'] === false && $columns['ippis'] === false,
             'STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS' => $columns['amount'] === false,
         ]));
 
@@ -90,7 +90,8 @@ class ContributionBatches extends Component
     /**
      * The heading row and its columns. The headings are usually the first
      * row, but a payroll sheet may have title lines above them, so the first
-     * 20 rows are searched for one naming both the Staff No. and the amount.
+     * 20 rows are searched for one naming the amount and the Staff No. or
+     * the IPPIS No.
      *
      * @return array{0: int, 1: array}
      */
@@ -100,7 +101,7 @@ class ContributionBatches extends Component
 
         foreach (array_slice($sheet, 0, 20, true) as $index => $row) {
             $columns = self::columnIndexes($row);
-            if ($columns['staff'] !== false && $columns['amount'] !== false) {
+            if (($columns['staff'] !== false || $columns['ippis'] !== false) && $columns['amount'] !== false) {
                 return [$index, $columns];
             }
         }
@@ -117,9 +118,10 @@ class ContributionBatches extends Component
     /**
      * Reads the payroll deduction schedule (S/NO, STAFF NO., IPPIS NO., FULL
      * NAME, CONTRIBUTORY SAVINGS) — shared by both the initial upload and a
-     * corrected re-upload. Rows without a Staff No. (such as the schedule's
-     * grand-total line) are skipped. A row whose Staff No. matches no active
-     * member is matched by its IPPIS No. instead, and says so.
+     * corrected re-upload. Rows with neither a Staff No. nor an IPPIS No.
+     * (such as the schedule's grand-total line) are skipped. A row with no
+     * Staff No., or one that matches no active member, is matched by its
+     * IPPIS No. instead, and says so.
      */
     public static function parseRows(string $fullPath): array
     {
@@ -128,7 +130,7 @@ class ContributionBatches extends Component
         [$headerIndex, $columns] = self::locateHeader($sheet);
         $seenMembers = [];
 
-        if ($columns['staff'] === false || $columns['amount'] === false) {
+        if (($columns['staff'] === false && $columns['ippis'] === false) || $columns['amount'] === false) {
             return [];
         }
 
@@ -138,30 +140,49 @@ class ContributionBatches extends Component
         foreach (array_slice($sheet, $headerIndex + 1) as $line) {
 
             $staffId = $cell($line, 'staff');
-            if ($staffId === '') {
+            $fileIppis = $cell($line, 'ippis');
+            if ($staffId === '' && $fileIppis === '') {
                 continue;
             }
 
-            $fileIppis = $cell($line, 'ippis');
             $fileName = preg_replace('/\s+/', ' ', $cell($line, 'name'));
             $amount = self::cleanAmount($cell($line, 'amount'));
             $shares = $cell($line, 'shares');
 
-            $member = Member::query()->where('staff_id', $staffId)->where('status', 'active')->first();
+            $member = $staffId !== '' ? Member::query()->where('staff_id', $staffId)->where('status', 'active')->first() : null;
             $note = null;
+            $error = null;
 
             if (! $member && $fileIppis !== '') {
-                $member = Member::query()->where('ippis_number', $fileIppis)->where('status', 'active')->first();
-                if ($member) {
-                    $note = "Matched by IPPIS No. — the member's Staff No. on record is {$member->staff_id}.";
+                $byIppis = self::membersWithIppis($fileIppis);
+                if ($byIppis->count() > 1) {
+                    $error = "More than one active member has IPPIS No. {$fileIppis}. Add the Staff No. to this row.";
+                } elseif ($member = $byIppis->first()) {
+                    $note = $staffId === ''
+                        ? "Matched by IPPIS No. — Staff No. {$member->staff_id}."
+                        : "Matched by IPPIS No. — the member's Staff No. on record is {$member->staff_id}.";
                 }
             }
 
-            $error = null;
-            if (! $member) {
-                $error = 'No active member found for this Staff No. or IPPIS No.';
+            if ($error !== null) {
+                // Already explained above.
+            } elseif (! $member) {
+                $error = $staffId === ''
+                    ? "No active member has IPPIS No. {$fileIppis}."
+                    : 'No active member found for this Staff No. or IPPIS No.';
             } elseif (isset($seenMembers[$member->id])) {
                 $error = "This member already appears on row {$seenMembers[$member->id]} of this file.";
+
+                // Same Staff No. twice: if this row's IPPIS No. belongs to someone
+                // else, the Staff No. is probably mistyped. Say who, but leave the
+                // row held back for the Treasurer to fix.
+                if ($staffId !== '' && $fileIppis !== '') {
+                    $other = self::membersWithIppis($fileIppis);
+                    if ($other->count() === 1 && $other->first()->id !== $member->id) {
+                        $owner = $other->first();
+                        $error = "Staff No. {$staffId} is already on row {$seenMembers[$member->id]}. IPPIS No. {$fileIppis} on this row belongs to {$owner->full_name} ({$owner->staff_id}); the Staff No. may be wrong.";
+                    }
+                }
             } elseif (! is_numeric($amount) || (float) $amount <= 0) {
                 $error = 'Amount must be a positive number.';
             } elseif ($shares !== '' && (! ctype_digit($shares) || (int) $shares < 0)) {
@@ -173,7 +194,8 @@ class ContributionBatches extends Component
             }
 
             $rows[] = [
-                'staff_id' => $staffId,
+                // The schedule may give only the IPPIS No.; then show the matched member's Staff No.
+                'staff_id' => $staffId !== '' ? $staffId : ($member?->staff_id ?? ''),
                 'file_name' => $fileName !== '' ? $fileName : null,
                 'file_ippis' => $fileIppis !== '' ? $fileIppis : null,
                 'amount' => is_numeric($amount) ? (float) $amount : null,
@@ -186,10 +208,45 @@ class ContributionBatches extends Component
                 'matched' => $error === null,
                 'note' => $error === null ? $note : null,
                 'error' => $error,
+                'warnings' => [],
             ];
         }
 
+        // The same IPPIS No. on more than one row is worth a second look, even
+        // when each row matched by its own Staff No.
+        $byFileIppis = [];
+        foreach ($rows as $index => $row) {
+            if ($row['file_ippis'] !== null) {
+                $byFileIppis[self::normalizeIppis($row['file_ippis'])][] = $index;
+            }
+        }
+        foreach ($byFileIppis as $indexes) {
+            if (count($indexes) < 2) {
+                continue;
+            }
+            foreach ($indexes as $index) {
+                $others = array_map(fn ($i) => $i + 1, array_values(array_diff($indexes, [$index])));
+                $rows[$index]['warnings'][] = "IPPIS No. {$rows[$index]['file_ippis']} also appears on row".(count($others) > 1 ? 's ' : ' ').implode(', ', $others).'.';
+            }
+        }
+
         return $rows;
+    }
+
+    /** IPPIS numbers compared ignoring letter case and spaces ("ti 53653" = "TI53653"). */
+    protected static function normalizeIppis(string $ippis): string
+    {
+        return strtoupper(str_replace(' ', '', $ippis));
+    }
+
+    /** Up to two active members with this IPPIS No. (two means it is shared). */
+    protected static function membersWithIppis(string $ippis): \Illuminate\Support\Collection
+    {
+        return Member::query()
+            ->whereRaw("UPPER(REPLACE(ippis_number, ' ', '')) = ?", [self::normalizeIppis($ippis)])
+            ->where('status', 'active')
+            ->limit(2)
+            ->get();
     }
 
     public function processUpload(): void

@@ -237,6 +237,100 @@ class SavingsWithdrawalTest extends TestCase
         $this->assertEquals(30000, (float) SavingsAccount::where('member_id', $byStaffNo->id)->value('balance'));
     }
 
+    public function test_a_schedule_with_only_ippis_numbers_is_matched_by_ippis(): void
+    {
+        $yunusa = $this->makeActiveMember(['staff_id' => 'FCE100141', 'ippis_number' => 'TI53653']);
+        $bundi = $this->makeActiveMember(['staff_id' => 'FCE100142', 'ippis_number' => 'TI146876']);
+        $this->makeActiveMember(['staff_id' => 'FCE100150', 'ippis_number' => 'TI77777']);
+        $this->makeActiveMember(['staff_id' => 'FCE100151', 'ippis_number' => 'TI77777']);
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+
+        // As the December 2026 schedule was sent: a title line, an empty
+        // STAFF NO. column, an "IPPIS/NIN NO." heading and an AMOUNT column.
+        $csv = "STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS - DECEMBER 2026,,,,\n"
+            ."S/N,STAFF NO.,IPPIS/NIN NO.,FULL NAME,AMOUNT\n"
+            ."1,,TI53653,DR YUNUSA MOHAMMED MADU,\" 100,000.00 \"\n"
+            ."2,,ti146876,BUNDI ALHAJI GAMBO,\" 50,000.00 \"\n"
+            ."3,,TI99999,NOT A MEMBER,\" 10,000.00 \"\n"
+            ."4,,TI77777,TWO MEMBERS SHARE THIS,\" 5,000.00 \"\n"
+            .",,,,\" 165,000.00 \"\n";
+
+        Livewire::actingAs($treasurer)->test(ContributionBatches::class)
+            ->set('period', '2026-12')
+            ->set('file', UploadedFile::fake()->createWithContent('Contribution Savings December 2026.csv', $csv))
+            ->call('processUpload')
+            ->assertHasNoErrors();
+
+        $batch = \App\Models\ContributionBatch::firstOrFail();
+        $rows = $batch->rows;
+
+        $this->assertSame(4, $batch->total_records, 'The title and grand-total lines must be skipped.');
+        $this->assertTrue($rows[0]['matched']);
+        $this->assertSame($yunusa->id, $rows[0]['member_id']);
+        $this->assertSame('FCE100141', $rows[0]['staff_id'], 'The Staff No. on record is shown when the file has none.');
+        $this->assertEquals(100000, $rows[0]['amount']);
+        $this->assertTrue($rows[1]['matched'], 'IPPIS numbers match whatever their letter case.');
+        $this->assertSame($bundi->id, $rows[1]['member_id']);
+        $this->assertFalse($rows[2]['matched']);
+        $this->assertStringContainsString('No active member has IPPIS No. TI99999', $rows[2]['error']);
+        $this->assertFalse($rows[3]['matched']);
+        $this->assertStringContainsString('More than one active member', $rows[3]['error']);
+
+        Livewire::actingAs($treasurer)
+            ->test(ContributionBatchShow::class, ['batch' => $batch])
+            ->assertSee('Matched by IPPIS No. — Staff No. FCE100141.')
+            ->call('post');
+
+        $this->assertEquals(100000, (float) SavingsAccount::where('member_id', $yunusa->id)->value('balance'));
+        $this->assertEquals(50000, (float) SavingsAccount::where('member_id', $bundi->id)->value('balance'));
+    }
+
+    public function test_repeated_ippis_and_staff_numbers_are_pointed_out(): void
+    {
+        $yunusa = $this->makeActiveMember(['staff_id' => 'FCE100141', 'ippis_number' => 'TI53653', 'full_name' => 'DR YUNUSA MOHAMMED MADU']);
+        $ajiya = $this->makeActiveMember(['staff_id' => 'FCE101029', 'ippis_number' => 'TI54017', 'full_name' => 'AJIYA ABUBAKAR BABA']);
+        $bundi = $this->makeActiveMember(['staff_id' => 'FCE100142', 'ippis_number' => 'TI146876']);
+        $treasurer = User::factory()->create();
+        $treasurer->assignRole('treasurer');
+
+        $csv = "S/NO,STAFF NO.,IPPIS NO.,FULL NAME,STAFF COOPERATIVE SOCIETY LIMITED-CONTRIBUTORY SAVINGS\n"
+            ."1,FCE100141,TI53653,DR YUNUSA MOHAMMED MADU,\" 30,000.00 \"\n"
+            // Ajiya's Staff No. mistyped as Yunusa's; her IPPIS No. is right.
+            ."2,FCE100141,TI54017,AJIYA ABUBAKAR BABA,\" 100,000.00 \"\n"
+            // Bundi's IPPIS No. mistyped as Yunusa's; his Staff No. is right.
+            ."3,FCE100142,ti53653,BUNDI ALHAJI GAMBO,\" 50,000.00 \"\n";
+
+        Livewire::actingAs($treasurer)->test(ContributionBatches::class)
+            ->set('period', '2026-12')
+            ->set('file', UploadedFile::fake()->createWithContent('schedule.csv', $csv))
+            ->call('processUpload')
+            ->assertHasNoErrors();
+
+        $batch = \App\Models\ContributionBatch::firstOrFail();
+        $rows = $batch->rows;
+
+        $this->assertTrue($rows[0]['matched']);
+        $this->assertSame($yunusa->id, $rows[0]['member_id']);
+        $this->assertSame(['IPPIS No. TI53653 also appears on row 3.'], $rows[0]['warnings']);
+
+        $this->assertFalse($rows[1]['matched'], 'The row is still held back for the Treasurer to fix.');
+        $this->assertSame('Staff No. FCE100141 is already on row 1. IPPIS No. TI54017 on this row belongs to AJIYA ABUBAKAR BABA (FCE101029); the Staff No. may be wrong.', $rows[1]['error']);
+
+        $this->assertTrue($rows[2]['matched'], 'Matched by its own Staff No.');
+        $this->assertSame($bundi->id, $rows[2]['member_id']);
+        $this->assertSame(['IPPIS No. ti53653 also appears on row 1.'], $rows[2]['warnings']);
+
+        Livewire::actingAs($treasurer)->test(ContributionBatchShow::class, ['batch' => $batch])
+            ->assertSee('IPPIS No. TI53653 also appears on row 3.')
+            ->assertSee('the Staff No. may be wrong.')
+            ->call('post');
+
+        $this->assertEquals(30000, (float) SavingsAccount::where('member_id', $yunusa->id)->value('balance'));
+        $this->assertEquals(50000, (float) SavingsAccount::where('member_id', $bundi->id)->value('balance'));
+        $this->assertEquals(0, (float) SavingsAccount::where('member_id', $ajiya->id)->value('balance'));
+    }
+
     public function test_a_file_without_the_schedule_headings_is_rejected_with_a_clear_message(): void
     {
         $treasurer = User::factory()->create();
